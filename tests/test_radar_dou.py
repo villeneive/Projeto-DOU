@@ -385,9 +385,24 @@ def test_fastapi_endpoints_e_protecao_ics(monkeypatch) -> None:
     assert "text/calendar" in resp_ics_ok.headers["content-type"]
     assert "BEGIN:VCALENDAR" in resp_ics_ok.text
 
-    # APIs de consulta segura sem Supabase configurado
-    assert client.get("/api/overview").status_code == 200
+    # APIs de consulta e modo demonstração interativo
+    overview = client.get("/api/overview")
+    assert overview.status_code == 200
+    assert overview.json()["metricas"]["total_concursos"] >= 4
+
     assert client.get("/api/concursos").status_code == 200
     assert client.get("/api/meus-concursos").status_code == 200
     assert client.get("/api/edicoes").status_code == 200
     assert client.get("/api/notificacoes").status_code == 200
+
+    # Endpoints PWA para instalação no celular (Android / iOS)
+    resp_manifest = client.get("/manifest.json")
+    assert resp_manifest.status_code == 200
+    assert resp_manifest.json()["display"] == "standalone"
+
+    resp_sw = client.get("/sw.js")
+    assert resp_sw.status_code == 200
+    assert resp_sw.headers.get("service-worker-allowed") == "/"
+
+    resp_icon = client.get("/static/icons/icon-192.png")
+    assert resp_icon.status_code == 200

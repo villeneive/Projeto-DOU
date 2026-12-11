@@ -107,26 +107,29 @@ Salve o resultado em `CALENDAR_SECRET_TOKEN`.
 
 ---
 
-## 4. Deploy Gratuito do Painel Web no Render
+## 4. Deploy Gratuito do Site (HTTPS) em 1 Clique no Render
 
-1. Suba este repositório para a sua conta do **GitHub**.
-2. Crie uma conta gratuita em [render.com](https://render.com) e clique em **New +** -> **Web Service**.
-3. Conecte seu repositório do GitHub e preencha:
-   - **Runtime:** `Python 3`
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-   - **Instance Type:** `Free`
-4. Na seção **Environment Variables**, adicione:
-   - `PYTHON_VERSION` = `3.11.10`
-   - `SUPABASE_URL` = *(sua URL do Supabase)*
-   - `SUPABASE_KEY` = *(sua chave do Supabase)*
-   - `GEMINI_API_KEY` = *(sua chave do Google AI Studio)*
-   - `CALENDAR_SECRET_TOKEN` = *(seu token secreto gerado)*
-   - `CALLMEBOT_PHONE` = *(seu telefone)*
-   - `CALLMEBOT_APIKEY` = *(sua apikey CallMeBot)*
-   - `APP_TIMEZONE` = `America/Rio_Branco`
-   - `APP_BASE_URL` = `https://seu-servico.onrender.com` *(atualize após o Render gerar a URL pública)*
-5. Clique em **Deploy Web Service**.
+Para abrir o sistema como um **site público na internet** (com HTTPS obrigatório para instalar o aplicativo no celular):
+
+### Opção A — Automática em 1 Clique (Blueprint `render.yaml`)
+1. Acesse [dashboard.render.com/blueprints](https://dashboard.render.com/blueprints) (crie uma conta gratuita com seu login do GitHub).
+2. Clique em **New Blueprint Instance** e selecione o seu repositório **`villeneive/Projeto-DOU`**.
+3. O Render lerá automaticamente o arquivo [`render.yaml`](render.yaml), criará o serviço gratuito e pedirá apenas que você cole suas chaves (`SUPABASE_URL`, `SUPABASE_KEY`, `GEMINI_API_KEY`, `CALLMEBOT_PHONE` e `CALLMEBOT_APIKEY`).
+   > **Dica:** Você pode clicar em **Apply** mesmo antes de preencher as chaves para abrir e testar o site imediatamente no **Modo Demonstração Interativo**, e adicionar as chaves depois na aba *Environment*!
+4. Em cerca de 2 minutos, o Render exibirá o link público do seu site (ex: `https://radar-dou-concursos.onrender.com`).
+
+### Opção B — Manual (Web Service)
+1. Em [render.com](https://render.com), clique em **New +** -> **Web Service** e conecte `villeneive/Projeto-DOU`.
+2. Configure **Build Command:** `pip install -r requirements.txt`, **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT` e **Instance Type:** `Free`.
+3. Adicione as variáveis do `.env.example` em **Environment Variables** e clique em **Deploy**.
+
+---
+
+## 4.1 Como Baixar / Instalar como Aplicativo no Celular (PWA)
+
+O site já é um **PWA (Progressive Web App)** 100% responsivo com barra de navegação inferior nativa:
+- **No Android (Chrome / Samsung / Edge):** Abra o link `https://...onrender.com` no celular e toque no botão verde **"Baixar App"** no topo do site (ou toque nos 3 pontinhos `⋮` do navegador -> **Instalar aplicativo**).
+- **No iPhone / iPad (Safari):** Abra o link no **Safari**, toque no botão **Compartilhar** (quadrado com seta para cima) e selecione **"Adicionar à Tela de Início"**. O ícone **Radar DOU** aparecerá junto aos seus aplicativos e abrirá em tela cheia!
 
 ---
 

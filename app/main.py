@@ -1,12 +1,13 @@
 """
-Servidor Web e API REST FastAPI - Radar DOU & Gestor de Concursos.
+Servidor Web, PWA Mobile e API REST FastAPI - Radar DOU & Gestor de Concursos.
 
 Fornece:
-- Painel Web completo renderizado via Jinja2 + Tailwind CSS + Alpine.js (`GET /`)
+- Painel Web Responsivo + PWA Instalável no Celular (`GET /`, `/manifest.json`, `/sw.js`)
 - Feed dinâmico Google Agenda `.ics` protegido por token secreto (`GET /calendar/{token}/meus-concursos.ics`)
 - Endpoints REST para busca Full-Text, Radar Acre, gestão de `meus_concursos`
   com recálculo instantâneo de colisões de prova, histórico de edições do DOU
   e central de notificações internas.
+- Fallback automático para Modo Demonstração Interativo caso o Supabase ainda não esteja configurado.
 """
 
 from __future__ import annotations
@@ -20,7 +21,8 @@ from typing import Any, Literal, Optional
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
@@ -28,6 +30,7 @@ from services.calendar_service import (
     detectar_colisoes_datas,
     gerar_feed_ics_meus_concursos,
 )
+from services.demo_store import get_demo_store
 from services.supabase_client import SupabaseService, get_supabase_service
 from worker.dou_collector import construir_url_pdf_oficial_dou
 from worker.pipeline import executar_pipeline_diario
@@ -38,13 +41,15 @@ logger = logging.getLogger("app.main")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TEMPLATES_DIR = BASE_DIR / "templates"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(
     title="Radar DOU & Gestor de Concursos",
-    description="Monitoramento inteligente do Diário Oficial da União com foco nacional e Radar Acre.",
-    version="1.0.0",
+    description="Monitoramento inteligente do Diário Oficial da União com foco nacional, Radar Acre e PWA instalável.",
+    version="1.1.0",
 )
 
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 UFS_BRASIL = [
@@ -78,7 +83,9 @@ class AtualizarMeuConcursoRequest(BaseModel):
 
 def obter_token_calendario() -> str:
     token = (os.getenv("CALENDAR_SECRET_TOKEN") or "").strip()
-    return token or "radar-dou-configure-seu-token-no-env"
+    if not token or token == "troque_por_um_token_secreto_longo_e_unico":
+        return "radar-dou-configure-seu-token-no-env"
+    return token
 
 
 def construir_url_ics(request: Request) -> str:
@@ -120,7 +127,6 @@ def recalcular_e_persistir_colisoes(db: SupabaseService) -> dict[str, Any]:
     resultado = detectar_colisoes_datas(meus)
     db.atualizar_alertas_colisao_em_lote(resultado.alertas_por_concurso)
 
-    # Atualiza em memória os itens já carregados para retorno imediato à UI
     for item in meus:
         cid = str(item.get("concurso_id") or "")
         item["alerta_colisao"] = resultado.alertas_por_concurso.get(cid)
@@ -130,6 +136,28 @@ def recalcular_e_persistir_colisoes(db: SupabaseService) -> dict[str, Any]:
         "conflitos": resultado.conflitos_detalhados,
         "possui_colisoes": resultado.possui_colisoes,
     }
+
+
+# =============================================================================
+# ROTAS PWA (MANIFEST.JSON & SERVICE WORKER NA RAIZ)
+# =============================================================================
+
+
+@app.get("/manifest.json", include_in_schema=False)
+def pwa_manifest() -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / "manifest.json",
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/sw.js", include_in_schema=False)
+def pwa_service_worker() -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"},
+    )
 
 
 # =============================================================================
@@ -149,7 +177,7 @@ def healthcheck() -> dict[str, Any]:
 
 @app.get("/", response_class=HTMLResponse, tags=["Interface Web"])
 def pagina_principal(request: Request) -> HTMLResponse:
-    """Renderiza o painel unificado do Radar DOU & Gestor de Concursos."""
+    """Renderiza o painel unificado responsivo e PWA do Radar DOU & Gestor de Concursos."""
     db = get_supabase_service()
     ics_url = construir_url_ics(request)
     url_pdf_hoje_fallback = construir_url_pdf_oficial_dou(date.today())
@@ -180,8 +208,7 @@ def pagina_principal(request: Request) -> HTMLResponse:
 def feed_google_agenda_ics(token: str) -> Response:
     """
     Endpoint público protegido por token secreto na URL para assinatura direta
-    no Google Agenda ("Adicionar agenda -> De URL"), sem necessidade de OAuth
-    ou projeto no Google Cloud Console.
+    no Google Agenda ("Adicionar agenda -> De URL"), sem OAuth.
     """
     token_esperado = obter_token_calendario()
     if not secrets.compare_digest(token.strip(), token_esperado):
@@ -191,7 +218,11 @@ def feed_google_agenda_ics(token: str) -> Response:
         )
 
     db = get_supabase_service()
-    meus_concursos = db.listar_meus_concursos() if db.is_configured else []
+    if db.is_configured:
+        meus_concursos = db.listar_meus_concursos()
+    else:
+        meus_concursos = get_demo_store().listar_meus_concursos()
+
     conteudo_ics = gerar_feed_ics_meus_concursos(meus_concursos)
 
     return Response(
@@ -218,14 +249,16 @@ def obter_overview_dashboard(request: Request) -> dict[str, Any]:
     ics_url = construir_url_ics(request)
 
     if not db.is_configured:
+        demo = get_demo_store()
+        ultima_demo = demo.edicoes[0]
         return {
             "supabase_configured": False,
             "ics_url": ics_url,
-            "ultima_edicao": None,
-            "url_pdf_padrao": construir_url_pdf_oficial_dou(date.today()),
-            "metricas": db.obter_metricas_dashboard(),
-            "movimentacoes_recentes": [],
-            "destaques_acre": [],
+            "ultima_edicao": ultima_demo,
+            "url_pdf_padrao": ultima_demo["url_pdf_completo"],
+            "metricas": demo.obter_metricas(),
+            "movimentacoes_recentes": demo.listar_movimentacoes_recentes(),
+            "destaques_acre": demo.listar_concursos(apenas_acre=True),
         }
 
     ultima_edicao = db.obter_ultima_edicao_dou()
@@ -265,20 +298,30 @@ def api_listar_concursos(
     """Lista e filtra concursos enriquecendo cada item com o status de `meus_concursos`."""
     db = get_supabase_service()
     if not db.is_configured:
-        return {"total": 0, "itens": []}
+        demo = get_demo_store()
+        concursos = demo.listar_concursos(
+            busca=q,
+            uf=uf,
+            banca=banca,
+            escolaridade=escolaridade,
+            status=status,
+            apenas_acre=apenas_acre,
+            aba=aba,
+        )[:limite]
+        meus = demo.meus_concursos
+    else:
+        concursos = db.listar_concursos(
+            busca=q,
+            uf=uf,
+            banca=banca,
+            escolaridade=escolaridade,
+            status=status,
+            apenas_acre=apenas_acre,
+            aba=aba,
+            limite=limite,
+        )
+        meus = db.listar_meus_concursos()
 
-    concursos = db.listar_concursos(
-        busca=q,
-        uf=uf,
-        banca=banca,
-        escolaridade=escolaridade,
-        status=status,
-        apenas_acre=apenas_acre,
-        aba=aba,
-        limite=limite,
-    )
-
-    meus = db.listar_meus_concursos()
     mapa_meus = {str(m["concurso_id"]): m for m in meus if m.get("concurso_id")}
 
     for c in concursos:
@@ -298,9 +341,11 @@ def api_listar_concursos(
 def api_detalhar_concurso(concurso_id: str) -> dict[str, Any]:
     """Retorna os detalhes completos, cronograma e histórico de retificações de um concurso."""
     db = get_supabase_service()
-    exigir_supabase_configurado(db)
+    if not db.is_configured:
+        concurso = get_demo_store().obter_concurso_detalhado(concurso_id)
+    else:
+        concurso = db.obter_concurso_detalhado(concurso_id)
 
-    concurso = db.obter_concurso_detalhado(concurso_id)
     if not concurso:
         raise HTTPException(status_code=404, detail="Concurso não encontrado.")
     return concurso
@@ -314,7 +359,12 @@ def api_listar_edicoes(
     """Retorna o histórico de todas as edições do DOU já processadas pelo sistema."""
     db = get_supabase_service()
     if not db.is_configured:
-        return {"total": 0, "itens": []}
+        edicoes = get_demo_store().edicoes
+        if q:
+            edicoes = [
+                e for e in edicoes if q.lower() in (e.get("resumo_geral_dia") or "").lower()
+            ]
+        return {"total": len(edicoes), "itens": edicoes[:limite]}
 
     edicoes = db.listar_edicoes_dou(busca=q, limite=limite)
     return {"total": len(edicoes), "itens": edicoes}
@@ -332,18 +382,16 @@ def api_listar_meus_concursos(request: Request) -> dict[str, Any]:
     ics_url = construir_url_ics(request)
 
     if not db.is_configured:
+        estado_demo = get_demo_store().recalcular_colisoes()
         return {
-            "total": 0,
-            "itens": [],
-            "conflitos": [],
-            "possui_colisoes": False,
+            "total": len(estado_demo["itens"]),
             "ics_url": ics_url,
+            **estado_demo,
         }
 
     meus = db.listar_meus_concursos()
     resultado_colisoes = detectar_colisoes_datas(meus)
 
-    # Se houver divergência entre o alerta calculado e o banco, sincroniza
     precisa_sync = any(
         item.get("alerta_colisao")
         != resultado_colisoes.alertas_por_concurso.get(str(item.get("concurso_id")))
@@ -374,7 +422,36 @@ def api_adicionar_meu_concurso(
     de colisão de datas de provas com os demais concursos monitorados.
     """
     db = get_supabase_service()
-    exigir_supabase_configurado(db)
+
+    if not db.is_configured:
+        demo = get_demo_store()
+        concurso = demo.obter_concurso_detalhado(payload.concurso_id)
+        if not concurso:
+            raise HTTPException(status_code=404, detail="Concurso não encontrado.")
+        existente = next(
+            (m for m in demo.meus_concursos if m["concurso_id"] == payload.concurso_id),
+            None,
+        )
+        if existente:
+            existente["nivel_interesse"] = payload.nivel_interesse
+            existente["notas_pessoais"] = payload.notas_pessoais
+        else:
+            demo.meus_concursos.append(
+                {
+                    "id": f"demo-meu-{len(demo.meus_concursos) + 1}",
+                    "concurso_id": payload.concurso_id,
+                    "nivel_interesse": payload.nivel_interesse,
+                    "alerta_colisao": None,
+                    "notas_pessoais": payload.notas_pessoais,
+                    "criado_em": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+        estado_demo = demo.recalcular_colisoes()
+        return {
+            "mensagem": "Concurso adicionado (Modo Demonstração).",
+            "ics_url": construir_url_ics(request),
+            **estado_demo,
+        }
 
     concurso = db.obter_concurso_detalhado(payload.concurso_id)
     if not concurso:
@@ -388,7 +465,6 @@ def api_adicionar_meu_concurso(
 
     estado_colisoes = recalcular_e_persistir_colisoes(db)
 
-    # Caso o concurso recém-adicionado gere uma colisão, registra alerta interno
     for item in estado_colisoes["itens"]:
         if str(item.get("concurso_id")) == payload.concurso_id and item.get("alerta_colisao"):
             sigla = concurso.get("sigla") or concurso.get("orgao")
@@ -414,7 +490,19 @@ def api_atualizar_meu_concurso(
 ) -> dict[str, Any]:
     """Atualiza o nível de interesse (`ESTUDANDO`, `INSCRITO`, `ACOMPANHANDO`) ou notas pessoais."""
     db = get_supabase_service()
-    exigir_supabase_configurado(db)
+    if not db.is_configured:
+        demo = get_demo_store()
+        alvo = next(
+            (m for m in demo.meus_concursos if m["concurso_id"] == concurso_id),
+            None,
+        )
+        if not alvo:
+            raise HTTPException(status_code=404, detail="Registro não encontrado.")
+        if payload.nivel_interesse is not None:
+            alvo["nivel_interesse"] = payload.nivel_interesse
+        if payload.notas_pessoais is not None:
+            alvo["notas_pessoais"] = payload.notas_pessoais
+        return {"mensagem": "Dados atualizados.", "registro": alvo}
 
     atualizado = db.atualizar_meu_concurso(
         concurso_id=concurso_id,
@@ -433,7 +521,17 @@ def api_atualizar_meu_concurso(
 def api_remover_meu_concurso(concurso_id: str, request: Request) -> dict[str, Any]:
     """Remove um concurso da carteira pessoal e reavalia colisões remanescentes."""
     db = get_supabase_service()
-    exigir_supabase_configurado(db)
+    if not db.is_configured:
+        demo = get_demo_store()
+        demo.meus_concursos = [
+            m for m in demo.meus_concursos if m["concurso_id"] != concurso_id
+        ]
+        estado_demo = demo.recalcular_colisoes()
+        return {
+            "mensagem": "Concurso removido.",
+            "ics_url": construir_url_ics(request),
+            **estado_demo,
+        }
 
     db.remover_meu_concurso(concurso_id)
     estado_colisoes = recalcular_e_persistir_colisoes(db)
@@ -457,7 +555,12 @@ def api_listar_notificacoes(
 ) -> dict[str, Any]:
     db = get_supabase_service()
     if not db.is_configured:
-        return {"nao_lidas": 0, "itens": []}
+        demo = get_demo_store()
+        itens = demo.notificacoes
+        if apenas_nao_lidas:
+            itens = [n for n in itens if not n.get("lida")]
+        nao_lidas = sum(1 for n in demo.notificacoes if not n.get("lida"))
+        return {"nao_lidas": nao_lidas, "itens": itens[:limite]}
 
     itens = db.listar_notificacoes(apenas_nao_lidas=apenas_nao_lidas, limite=limite)
     nao_lidas = db.contar_notificacoes_nao_lidas()
@@ -467,7 +570,14 @@ def api_listar_notificacoes(
 @app.patch("/api/notificacoes/{notificacao_id}/lida", tags=["Notificações"])
 def api_marcar_notificacao_lida(notificacao_id: str) -> dict[str, Any]:
     db = get_supabase_service()
-    exigir_supabase_configurado(db)
+    if not db.is_configured:
+        demo = get_demo_store()
+        for n in demo.notificacoes:
+            if n["id"] == notificacao_id:
+                n["lida"] = True
+                break
+        nao_lidas = sum(1 for n in demo.notificacoes if not n.get("lida"))
+        return {"mensagem": "Notificação marcada como lida.", "nao_lidas": nao_lidas}
 
     reg = db.marcar_notificacao_lida(notificacao_id)
     if not reg:
@@ -481,7 +591,11 @@ def api_marcar_notificacao_lida(notificacao_id: str) -> dict[str, Any]:
 @app.post("/api/notificacoes/ler-todas", tags=["Notificações"])
 def api_marcar_todas_lidas() -> dict[str, Any]:
     db = get_supabase_service()
-    exigir_supabase_configurado(db)
+    if not db.is_configured:
+        demo = get_demo_store()
+        for n in demo.notificacoes:
+            n["lida"] = True
+        return {"mensagem": "Notificações marcadas como lidas.", "nao_lidas": 0}
 
     qtd = db.marcar_todas_notificacoes_lidas()
     return {"mensagem": f"{qtd} notificação(ões) marcada(s) como lida(s).", "nao_lidas": 0}
