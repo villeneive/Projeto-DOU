@@ -1,0 +1,26 @@
+# Web Framework & Templates
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+jinja2>=3.1.4,<4.0.0
+python-multipart>=0.0.9,<1.0.0
+
+# Validação, Tipagem & Configuração
+pydantic>=2.9.0,<3.0.0
+python-dotenv>=1.0.1,<2.0.0
+
+# Coleta Governamental (DOU) & Extração PDF em Memória
+httpx>=0.27.2,<1.0.0
+requests>=2.32.3,<3.0.0
+beautifulsoup4>=4.12.3,<5.0.0
+lxml>=5.3.0,<6.0.0
+PyMuPDF>=1.24.10,<2.0.0
+
+# Inteligência Artificial (Google AI Studio - Gemini 2.5 Flash)
+google-genai>=1.2.0,<2.0.0
+
+# Banco de Dados (Supabase PostgreSQL)
+supabase>=2.9.0,<3.0.0
+
+# Integração Google Agenda (.ics RFC 5545)
+icalendar>=6.0.1,<7.0.0
+pytz>=2024.2

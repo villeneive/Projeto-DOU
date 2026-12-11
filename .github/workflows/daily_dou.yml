@@ -1,0 +1,67 @@
+name: Radar DOU - Coleta e Análise Diária
+
+on:
+  # Executa 2x ao dia em dias úteis (Segunda a Sexta):
+  # 1) 11:30 UTC (08:30 Brasília / 06:30 Rio Branco-AC) -> Edição Ordinária da manhã
+  # 2) 19:00 UTC (16:00 Brasília / 14:00 Rio Branco-AC) -> Edições Extras vespertinas
+  schedule:
+    - cron: "30 11 * * 1-5"
+    - cron: "0 19 * * 1-5"
+
+  # Permite execução manual sob demanda na aba Actions do GitHub
+  workflow_dispatch:
+    inputs:
+      data_alvo:
+        description: "Data específica YYYY-MM-DD (deixe vazio para hoje)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Modo simulação sem gravar no banco/WhatsApp"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: radar-dou-daily-worker
+  cancel-in-progress: false
+
+jobs:
+  processar-dou:
+    name: Coletar DOU, Extrair com Gemini e Notificar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11 com cache pip
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Executar Pipeline Diário do Radar DOU
+        env:
+          TZ: America/Rio_Branco
+          APP_TIMEZONE: America/Rio_Branco
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-2.5-flash
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+        run: |
+          ARGS=""
+          if [ -n "${{ inputs.data_alvo }}" ]; then
+            ARGS="$ARGS --data ${{ inputs.data_alvo }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          python -m worker.pipeline $ARGS
