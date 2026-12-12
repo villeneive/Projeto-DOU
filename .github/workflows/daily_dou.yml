@@ -54,7 +54,7 @@ jobs:
           TZ: America/Rio_Branco
           APP_TIMEZONE: America/Rio_Branco
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-2.5-flash
+          GEMINI_MODEL: gemini-3.5-flash-lite
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -69,6 +69,9 @@ jobs:
           ARGS=""
           if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ inputs.forcar }}" != "true" ]; then
             ARGS="$ARGS --smart-sentinel"
+          fi
+          if [ "${{ inputs.forcar }}" = "true" ]; then
+            ARGS="$ARGS --forcar"
           fi
           if [ -n "${{ inputs.data_alvo }}" ]; then
             ARGS="$ARGS --data ${{ inputs.data_alvo }}"

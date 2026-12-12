@@ -125,6 +125,7 @@ def executar_pipeline_diario(
     data_alvo: Optional[date] = None,
     dry_run: bool = False,
     incluir_abertos: bool = True,
+    forcar_envio: bool = False,
     db: Optional[SupabaseService] = None,
     collector: Optional[DOUCollector] = None,
     open_collector: Optional[OpenConcursosCollector] = None,
@@ -358,7 +359,7 @@ def executar_pipeline_diario(
             except Exception as exc:
                 logger.warning("Aviso ao atualizar Google Agenda Cloud após retificação: %s", exc)
 
-    if novas_movimentacoes_criadas > 0 or not coleta.materias_filtradas:
+    if forcar_envio or novas_movimentacoes_criadas > 0 or not coleta.materias_filtradas:
         db_svc.criar_notificacao(
             tipo="DIARIO_NOVO",
             titulo=f"DOU Processado ({data_br})",
@@ -411,6 +412,11 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Modo Sentinela: sonda o DOU rapidamente e só roda o pipeline completo quando sair edição/extra nova.",
     )
+    parser.add_argument(
+        "--forcar",
+        action="store_true",
+        help="Força o envio do boletim diário no Telegram mesmo que a edição já tenha sido processada.",
+    )
     return parser.parse_args(argv)
 
 
@@ -432,18 +438,24 @@ def main() -> int:
         if args.smart_sentinel and not args.dry_run:
             res_sent = verificar_lancamento_dou(
                 db=db,
-                forcar_pipeline=False,
+                forcar_pipeline=args.forcar,
                 data_alvo=data_alvo,
                 executar_pipeline_callback=lambda dt_nova: executar_pipeline_diario(
                     data_alvo=dt_nova,
                     dry_run=False,
+                    forcar_envio=args.forcar,
                     db=db,
                 ),
             )
             logger.info("Sentinela DOU concluída: %s", res_sent.get("status_atual"))
             return 0
 
-        executar_pipeline_diario(data_alvo=data_alvo, dry_run=args.dry_run, db=db)
+        executar_pipeline_diario(
+            data_alvo=data_alvo,
+            dry_run=args.dry_run,
+            forcar_envio=args.forcar,
+            db=db,
+        )
         return 0
     except Exception as exc:
         logger.exception("Erro fatal durante execução do pipeline DOU: %s", exc)

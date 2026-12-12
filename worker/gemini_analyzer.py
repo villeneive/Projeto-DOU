@@ -302,7 +302,7 @@ class GeminiDOUAnalyzer:
     ) -> None:
         self.api_key = (api_key or os.getenv("GEMINI_API_KEY") or "").strip()
         self.model_name = (
-            model_name or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+            model_name or os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
         ).strip()
         self.tamanho_lote = max(1, tamanho_lote)
         self._client: Optional[genai.Client] = None
@@ -441,14 +441,22 @@ class GeminiDOUAnalyzer:
             temperature=0.1,
         )
 
+        modelos_tentativa = [self.model_name]
+        for candidato in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"):
+            if candidato not in modelos_tentativa:
+                modelos_tentativa.append(candidato)
+        indice_modelo = 0
+
         ultimo_erro: Optional[Exception] = None
         for tentativa in range(1, max_tentativas + 1):
+            modelo_atual = modelos_tentativa[min(indice_modelo, len(modelos_tentativa) - 1)]
             try:
                 response = self.client.models.generate_content(
-                    model=self.model_name,
+                    model=modelo_atual,
                     contents=prompt,
                     config=config,
                 )
+                self.model_name = modelo_atual
                 if getattr(response, "parsed", None) is not None and isinstance(
                     response.parsed, AnaliseLoteDOUSchema
                 ):
@@ -458,6 +466,15 @@ class GeminiDOUAnalyzer:
                 return AnaliseLoteDOUSchema.model_validate_json(texto_json)
             except Exception as exc:
                 ultimo_erro = exc
+                msg_erro = str(exc)
+                if ("404" in msg_erro or "NOT_FOUND" in msg_erro) and indice_modelo + 1 < len(modelos_tentativa):
+                    indice_modelo += 1
+                    logger.warning(
+                        "Modelo %s indisponível (404). Alternando automaticamente para %s...",
+                        modelo_atual,
+                        modelos_tentativa[indice_modelo],
+                    )
+                    continue
                 espera = 6.0 * tentativa
                 logger.warning(
                     "Tentativa %d/%d no Gemini falhou (%s). Aguardando %.1fs...",
