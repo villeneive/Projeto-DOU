@@ -13,6 +13,8 @@ Inclui:
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import logging
 import os
@@ -38,7 +40,17 @@ from services.calendar_service import (
     gerar_feed_ics_meus_concursos,
     gerar_ics_concurso_individual,
 )
-from services.demo_store import get_demo_store, obter_panorama_dou_fallback
+from services.demo_store import (
+    get_demo_store,
+    obter_links_iniciais_verificados,
+    obter_panorama_dou_fallback,
+)
+from services.dou_watcher import (
+    extrair_links_permanentes_do_panorama,
+    loop_sentinela_dou_background,
+    verificar_lancamento_dou,
+)
+from services.google_calendar_cloud import GoogleCalendarCloudService
 from services.supabase_client import SupabaseService, get_supabase_service
 from services.telegram_service import TelegramService
 from worker.dou_collector import (
@@ -60,18 +72,57 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+_seed_verificado_executado = False
+_links_iniciais_semeados = False
+_CACHE_PANORAMA_DOU: dict[str, tuple[float, dict[str, Any]]] = {}
+GOOGLE_IMPORT_SETTINGS_URL = "https://calendar.google.com/calendar/u/0/r/settings/export"
+
+
+def _atualizar_cache_panorama(panorama: dict[str, Any]) -> None:
+    dt_iso = panorama.get("data_publicacao")
+    if dt_iso:
+        _CACHE_PANORAMA_DOU[str(dt_iso)] = (time.time(), panorama)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+
+    watcher_task: Optional[asyncio.Task[Any]] = None
+    habilitar_watcher = (
+        os.getenv("ENABLE_DOU_WATCHER", "true").lower() not in ("0", "false", "no")
+        and not os.getenv("PYTEST_CURRENT_TEST")
+    )
+    if habilitar_watcher:
+        watcher_task = asyncio.create_task(
+            loop_sentinela_dou_background(
+                on_novo_panorama=_atualizar_cache_panorama,
+                executar_pipeline_callback=lambda dt_nova: executar_pipeline_diario(
+                    data_alvo=dt_nova,
+                    dry_run=False,
+                    db=db,
+                )
+                if db.is_configured
+                else {"status": "PANORAMA_LOCAL_ATUALIZADO"},
+            )
+        )
+    try:
+        yield
+    finally:
+        if watcher_task:
+            watcher_task.cancel()
+
+
 app = FastAPI(
     title="Radar DOU & Gestor de Concursos",
-    description="Monitoramento completo do DOU, concursos abertos e previstos com Google Agenda e Telegram.",
-    version="2.1.0",
+    description="Monitoramento automático do DOU, acervo permanente de links e sincronização Google Cloud + Telegram.",
+    version="2.2.0",
+    lifespan=lifespan,
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-
-_seed_verificado_executado = False
-_CACHE_PANORAMA_DOU: dict[str, tuple[float, dict[str, Any]]] = {}
-GOOGLE_IMPORT_SETTINGS_URL = "https://calendar.google.com/calendar/u/0/r/settings/export"
 
 
 class ProgramarConcursoRequest(BaseModel):
@@ -96,11 +147,6 @@ class TestarTelegramRequest(BaseModel):
 
 
 def obter_token_calendario() -> str:
-    """
-    Retorna um token estável para o feed `.ics`. Caso `CALENDAR_SECRET_TOKEN` não
-    tenha sido customizado, deriva um hash estável a partir do projeto para não
-    quebrar assinaturas existentes no Google Agenda a cada reinício.
-    """
     token = (os.getenv("CALENDAR_SECRET_TOKEN") or "").strip()
     placeholders = {
         "",
@@ -113,31 +159,37 @@ def obter_token_calendario() -> str:
     return "rdou-" + hashlib.sha256(semente).hexdigest()[:20]
 
 
-def construir_url_ics(request: Request) -> str:
-    token = obter_token_calendario()
+def resolver_base_host(request: Request) -> str:
     base_env = (os.getenv("APP_BASE_URL") or "").strip().rstrip("/")
-    proto_raw = request.headers.get("x-forwarded-proto") or ""
-    host_raw = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-
-    proto = proto_raw.split(",")[0].strip()
-    host = host_raw.split(",")[0].strip()
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
 
     if base_env and "localhost" not in base_env and "127.0.0.1" not in base_env:
-        base = base_env
-    elif host:
+        return base_env
+    if host:
         esquema = proto or request.url.scheme or "http"
         if host.endswith(".onrender.com"):
             esquema = "https"
-        base = f"{esquema}://{host}"
-    else:
-        base = str(request.base_url).rstrip("/")
+        return f"{esquema}://{host}"
+    return str(request.base_url).rstrip("/")
 
+
+def construir_url_ics(request: Request) -> str:
+    token = obter_token_calendario()
+    base = resolver_base_host(request)
     return f"{base}/calendar/{token}/meus-concursos.ics"
 
 
 def garantir_seed_inicial_se_necessario(db: SupabaseService) -> None:
-    """Sincroniza retificações verificadas (ex: PC-AC 28/02/2027), previstos e DOU completo uma vez por boot."""
-    global _seed_verificado_executado
+    """Sincroniza base verificada e garante o acervo inicial de links permanentes."""
+    global _seed_verificado_executado, _links_iniciais_semeados
+    if not _links_iniciais_semeados:
+        try:
+            db.registrar_links_permanentes(obter_links_iniciais_verificados())
+            _links_iniciais_semeados = True
+        except Exception as exc:
+            logger.debug("Aviso ao semear links iniciais: %s", exc)
+
     if _seed_verificado_executado or not db.is_configured:
         return
     try:
@@ -535,8 +587,27 @@ def api_programar_concurso_com_ia(
 
     etapas_enriquecidas = enriquecer_cronograma_para_agenda(concurso)
     ics_url = construir_url_ics(request)
+
+    # Se a sincronização automática via Google Cloud Console estiver ativa, grava na hora via API!
+    gcal_svc = GoogleCalendarCloudService()
+    sync_cloud = {"sincronizado": False, "eventos_gravados": 0}
+    try:
+        status_gcal = gcal_svc.obter_status_conexao(db, resolver_base_host(request))
+        if status_gcal["connected"]:
+            sync_cloud = gcal_svc.sincronizar_carteira_completa(db, estado["itens"])
+    except Exception as exc:
+        logger.warning("Aviso ao sincronizar via Google Calendar Cloud API: %s", exc)
+
+    if sync_cloud.get("sincronizado"):
+        msg_final = (
+            f"Concurso programado e {sync_cloud.get('eventos_gravados', 0)} evento(s) sincronizado(s) "
+            f"automaticamente na sua agenda Google ({sync_cloud.get('calendar_summary')})!"
+        )
+    else:
+        msg_final = f"Cronograma verificado ({len(etapas_enriquecidas)} etapa(s)) e pronto para agendar no Google Agenda!"
+
     return {
-        "mensagem": f"Cronograma verificado ({len(etapas_enriquecidas)} etapa(s)) e pronto para agendar no Google Agenda!",
+        "mensagem": msg_final,
         "concurso_id": concurso_id,
         "concurso_resumo": {
             "id": concurso_id,
@@ -546,6 +617,8 @@ def api_programar_concurso_com_ia(
             "data_prova": concurso.get("data_prova"),
         },
         "etapas_verificadas": etapas_enriquecidas,
+        "sincronizado_google_cloud": bool(sync_cloud.get("sincronizado")),
+        "eventos_gravados_google": int(sync_cloud.get("eventos_gravados") or 0),
         "download_ics_concurso_url": f"/api/concursos/{concurso_id}/agenda.ics",
         "download_ics_carteira_url": "/api/agenda/meus-concursos.ics",
         "ics_url": ics_url,
@@ -556,7 +629,105 @@ def api_programar_concurso_com_ia(
 
 
 # =============================================================================
-# DIÁRIO OFICIAL DA UNIÃO COMPLETO DIÁRIO (TODOS OS CADERNOS + PDF ASSINADO)
+# GOOGLE CLOUD CONSOLE OAUTH 2.0 & SINCRONIZAÇÃO AUTOMÁTICA GOOGLE AGENDA
+# =============================================================================
+
+
+@app.get("/api/google/status", tags=["Google Cloud Calendar"])
+def api_google_cloud_status(request: Request) -> dict[str, Any]:
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+    svc = GoogleCalendarCloudService()
+    return svc.obter_status_conexao(db, resolver_base_host(request))
+
+
+@app.get("/auth/google/login", tags=["Google Cloud Calendar"])
+def auth_google_cloud_login(request: Request) -> RedirectResponse:
+    svc = GoogleCalendarCloudService()
+    if not svc.is_configured:
+        raise HTTPException(
+            status_code=400,
+            detail="Configure GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nas variáveis de ambiente para ativar o login OAuth 2.0.",
+        )
+
+    redirect_uri = svc.resolver_redirect_uri(resolver_base_host(request))
+    nonce = secrets.token_urlsafe(18)
+    state = svc.assinar_state(obter_token_calendario(), nonce)
+    auth_url = svc.gerar_url_autorizacao(redirect_uri=redirect_uri, state=state)
+
+    resp = RedirectResponse(url=auth_url, status_code=302)
+    resp.set_cookie(
+        key="radardou_oauth_nonce",
+        value=nonce,
+        max_age=900,
+        httponly=True,
+        samesite="lax",
+        secure=redirect_uri.startswith("https://"),
+    )
+    return resp
+
+
+@app.get("/auth/google/callback", tags=["Google Cloud Calendar"])
+def auth_google_cloud_callback(
+    request: Request,
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
+) -> RedirectResponse:
+    if error or not code:
+        return RedirectResponse(url="/?google_sync=erro", status_code=302)
+
+    nonce_cookie = request.cookies.get("radardou_oauth_nonce") or ""
+    svc = GoogleCalendarCloudService()
+    if not svc.validar_state(obter_token_calendario(), state or "", nonce_cookie):
+        raise HTTPException(status_code=400, detail="Sessão OAuth expirada ou state inválido. Tente conectar novamente.")
+
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+    redirect_uri = svc.resolver_redirect_uri(resolver_base_host(request))
+
+    try:
+        svc.trocar_codigo_e_conectar(code=code, redirect_uri=redirect_uri, db=db)
+        meus = db.listar_meus_concursos() if db.is_configured else get_demo_store().listar_meus_concursos()
+        svc.sincronizar_carteira_completa(db, meus)
+    except Exception as exc:
+        logger.error("Erro no callback OAuth Google Calendar: %s", exc)
+        return RedirectResponse(url="/?google_sync=erro", status_code=302)
+
+    resp = RedirectResponse(url="/?google_sync=conectado", status_code=302)
+    resp.delete_cookie("radardou_oauth_nonce")
+    return resp
+
+
+@app.post("/api/google/sincronizar", tags=["Google Cloud Calendar"])
+def api_google_sincronizar_agora(request: Request) -> dict[str, Any]:
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+    svc = GoogleCalendarCloudService()
+    status = svc.obter_status_conexao(db, resolver_base_host(request))
+    if not status["connected"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Conecte sua conta Google Agenda primeiro clicando em 'Conectar com Google'.",
+        )
+
+    meus = db.listar_meus_concursos() if db.is_configured else get_demo_store().listar_meus_concursos()
+    res = svc.sincronizar_carteira_completa(db, meus)
+    return {
+        "mensagem": f"{res.get('eventos_gravados', 0)} evento(s) sincronizado(s) automaticamente em '{res.get('calendar_summary')}'!",
+        **res,
+    }
+
+
+@app.post("/api/google/desconectar", tags=["Google Cloud Calendar"])
+def api_google_desconectar() -> dict[str, Any]:
+    db = get_supabase_service()
+    GoogleCalendarCloudService().desconectar(db)
+    return {"mensagem": "Sincronização Google Cloud desconectada."}
+
+
+# =============================================================================
+# DIÁRIO OFICIAL COMPLETO, SENTINELA AUTOMÁTICA & ACERVO PERMANENTE DE LINKS
 # =============================================================================
 
 
@@ -574,16 +745,15 @@ def api_panorama_dou_completo(
     data: Optional[str] = Query(default=None, description="Data YYYY-MM-DD (padrão: último dia útil)"),
 ) -> dict[str, Any]:
     """
-    Garante todos os dias o DOU completo no site: retorna Seção 1, Seção 2, Seção 3
-    e Edições Extras (com total real de páginas, leitor integral e link de PDF assinado)
-    mais todas as páginas de atos de concursos públicos do dia.
+    Garante todos os dias o DOU completo no site e arquiva permanentemente
+    todos os links de cadernos e páginas de concursos registrados.
     """
     alvo = _parse_data_iso_ou_util(data)
     chave_cache = alvo.isoformat()
     agora_ts = time.time()
 
     em_cache = _CACHE_PANORAMA_DOU.get(chave_cache)
-    if em_cache and (agora_ts - em_cache[0]) < 1200:
+    if em_cache and (agora_ts - em_cache[0]) < 900:
         return em_cache[1]
 
     db = get_supabase_service()
@@ -643,7 +813,9 @@ def api_panorama_dou_completo(
             "atos_concursos": [],
         }
 
-    # Persiste automaticamente a edição completa do dia no histórico
+    # Arquiva permanentemente todos os links de cadernos e atos registrados nesta consulta
+    db.registrar_links_permanentes(extrair_links_permanentes_do_panorama(panorama))
+
     if panorama.get("total_paginas_dia", 0) > 0 and panorama.get("resumo_geral_dia"):
         url_ed = panorama.get("url_pdf_completo") or construir_url_leitor_completo_dou(alvo, "530", 1)
         if db.is_configured:
@@ -673,6 +845,55 @@ def api_panorama_dou_completo(
 
     _CACHE_PANORAMA_DOU[chave_cache] = (agora_ts, panorama)
     return panorama
+
+
+@app.get("/api/dou/status-verificador", tags=["Sentinela Automática DOU"])
+def api_status_verificador_dou() -> dict[str, Any]:
+    """Retorna o estado atual da Sentinela Automática de lançamento do DOU e total de links permanentes."""
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+    cofre = db.ler_cofre_sistema()
+    sentinela = dict(cofre.get("sentinela_dou") or {})
+    total_links = len(cofre.get("acervo_links") or [])
+    return {
+        "ativo": True,
+        "status_atual": sentinela.get("status_atual") or "MONITORANDO_IMPRENSA_NACIONAL",
+        "data_monitorada": sentinela.get("data_monitorada") or ultimo_dia_util(date.today()).isoformat(),
+        "cadernos_detectados": sentinela.get("cadernos_detectados", 0),
+        "total_paginas_hoje": sentinela.get("total_paginas_hoje", 0),
+        "ultima_verificacao_em": sentinela.get("ultima_verificacao_em"),
+        "ultima_publicacao_detectada_em": sentinela.get("ultima_publicacao_detectada_em"),
+        "proxima_verificacao_segundos": sentinela.get("proxima_verificacao_segundos", 300),
+        "total_links_acervo": total_links,
+    }
+
+
+@app.post("/api/dou/verificar-agora", tags=["Sentinela Automática DOU"])
+def api_forcar_verificacao_sentinela_dou(background_tasks: BackgroundTasks) -> dict[str, Any]:
+    """Sonda imediatamente o portal da Imprensa Nacional e arquiva todos os links caso haja edição/extra nova."""
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+    res = verificar_lancamento_dou(
+        db=db,
+        forcar_pipeline=False,
+        on_novo_panorama=_atualizar_cache_panorama,
+    )
+    if res.get("detectou_novidade") and db.is_configured:
+        background_tasks.add_task(executar_pipeline_diario, None, False)
+    return res
+
+
+@app.get("/api/links", tags=["Acervo Permanente de Links"])
+def api_listar_acervo_permanente_links(
+    q: Optional[str] = Query(default=None),
+    categoria: Optional[str] = Query(default=None),
+    limite: int = Query(default=300, ge=1, le=1000),
+) -> dict[str, Any]:
+    """Lista todos os links permanentemente registrados pelo sistema para consulta futura."""
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+    itens = db.listar_links_permanentes(busca=q, categoria=categoria, limite=limite)
+    return {"total": len(itens), "itens": itens}
 
 
 @app.get("/api/dou/{data_iso}/pdf/{jornal_codigo}", tags=["Diário Oficial Completo"])
@@ -733,6 +954,7 @@ def api_listar_meus_concursos(request: Request) -> dict[str, Any]:
     garantir_seed_inicial_se_necessario(db)
     ics_url = construir_url_ics(request)
     google_sub_url = construir_url_assinatura_google_1clique(ics_url)
+    gcal_status = GoogleCalendarCloudService().obter_status_conexao(db, resolver_base_host(request))
 
     if not db.is_configured:
         estado_demo = get_demo_store().recalcular_colisoes()
@@ -746,6 +968,7 @@ def api_listar_meus_concursos(request: Request) -> dict[str, Any]:
             "ics_url": ics_url,
             "google_subscribe_url": google_sub_url,
             "google_import_settings_url": GOOGLE_IMPORT_SETTINGS_URL,
+            "google_cloud": gcal_status,
             **estado_demo,
         }
 
@@ -755,6 +978,7 @@ def api_listar_meus_concursos(request: Request) -> dict[str, Any]:
         "ics_url": ics_url,
         "google_subscribe_url": google_sub_url,
         "google_import_settings_url": GOOGLE_IMPORT_SETTINGS_URL,
+        "google_cloud": gcal_status,
         **estado,
     }
 
@@ -764,7 +988,6 @@ def api_adicionar_meu_concurso(
     payload: AdicionarMeuConcursoRequest,
     request: Request,
 ) -> dict[str, Any]:
-    """Atalho compatível que delega para a programação completa com verificação de cronograma."""
     return api_programar_concurso_com_ia(
         concurso_id=payload.concurso_id,
         request=request,
@@ -805,6 +1028,19 @@ def api_atualizar_meu_concurso(
 @app.delete("/api/meus-concursos/{concurso_id}", tags=["Minha Agenda"])
 def api_remover_meu_concurso(concurso_id: str, request: Request) -> dict[str, Any]:
     db = get_supabase_service()
+    concurso_remover = (
+        db.obter_concurso_detalhado(concurso_id)
+        if db.is_configured
+        else get_demo_store().obter_concurso_detalhado(concurso_id)
+    )
+    if concurso_remover:
+        try:
+            gcal = GoogleCalendarCloudService()
+            if gcal.obter_status_conexao(db, resolver_base_host(request))["connected"]:
+                gcal.remover_concurso_da_agenda_google(db, concurso_remover)
+        except Exception as exc:
+            logger.debug("Aviso ao remover eventos Google Cloud: %s", exc)
+
     if not db.is_configured:
         demo = get_demo_store()
         demo.meus_concursos = [m for m in demo.meus_concursos if m["concurso_id"] != concurso_id]

@@ -21,17 +21,21 @@ Plataforma enxuta, responsiva (PWA instalável no celular) e **100% gratuita** p
 3. Abra o seu novo bot no Telegram e toque em **Começar (`/start`)**.
 4. No painel web do Radar DOU, clique no botão **Telegram** no topo e depois em **"Descobrir Chat ID & Enviar Teste"** — o sistema descobrirá automaticamente o seu número de `TELEGRAM_CHAT_ID` e enviará uma mensagem de confirmação.
 
+### D) `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (Sincronização Automática Google Agenda via Cloud Console)
+1. Acesse [console.cloud.google.com](https://console.cloud.google.com), crie um projeto gratuito (ex.: `Radar DOU`) e ative a **Google Calendar API** em **APIs e Serviços → Biblioteca**.
+2. Em **Tela de permissão OAuth (OAuth consent screen)**, escolha **Externo**, preencha nome e e-mail, publique o app (ou adicione seu Gmail em **Usuários de teste**).
+3. Em **Credenciais → Criar credenciais → ID do cliente OAuth**, escolha **Aplicativo da Web** e adicione em **URIs de redirecionamento autorizados**:
+   `https://SEU-APP.onrender.com/auth/google/callback` (o botão **Google Auto** no topo do site mostra o link exato pronto para copiar).
+4. Salve `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` nas variáveis de ambiente do **Render** (e nos Secrets do **GitHub Actions**).
+5. No site, clique em **Google Auto → Autorizar e Conectar Google Agenda**. A partir daí, clicar em **Programar Concurso** (ou qualquer retificação futura no DOU) grava e atualiza todas as etapas automaticamente na agenda **"Radar DOU — Meus Concursos"**.
+
 ---
 
-## 2. Como Funciona o "Programar Concurso" e o Google Agenda
+## 2. Como Funciona o "Programar Concurso", Sentinela DOU e Acervo de Links
 
-Ao clicar em **Programar Concurso** em qualquer certame:
-1. A IA verifica e estrutura **todas as datas do cronograma** (isenção, inscrições, vencimento da taxa, provas objetivas/discursivas e demais etapas).
-2. O sistema confere automaticamente se há **colisão de datas de prova** com outros concursos já programados.
-3. Na aba **Minha Agenda**, você pode:
-   - Clicar em **Importar tudo no Google Agenda (.ics)** para adicionar todas as etapas de uma só vez no celular ou computador (sem depender do tempo de resposta do servidor gratuito);
-   - Clicar em **Agendar no Google** ao lado de qualquer etapa individual para abri-la direto no Google Agenda em 1 clique;
-   - Ou usar o **Link de sincronia contínua** em *Google Agenda → Outras agendas (+) → De URL*.
+1. **Programar Concurso + Sincronia Automática:** A IA estrutura todas as datas do edital, verifica colisões de prova e, com o Google Cloud conectado, grava/atualiza os eventos direto na sua Google Agenda via API (mantendo também download `.ics` e agendamento 1-clique como contingência).
+2. **Sentinela de Lançamento do DOU:** Em segundo plano no servidor (a cada **5 min** na janela de publicação das 03h30–08h30 BRT em dias úteis e **15 min** no restante do expediente) + workflow sentinela no GitHub Actions, o sistema consulta `pesquisa.in.gov.br` e publica automaticamente a edição assim que o DOU do dia (ou edição extra) sai.
+3. **Acervo Permanente de Links:** Todos os links de cadernos do DOU, páginas oficiais, editais e retificações registrados pelo sistema ficam arquivados de forma cumulativa (append-only) na sub-aba **Acervo Permanente de Links** para consulta futura.
 
 ---
 
@@ -43,16 +47,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
 
-# Sincronizar DOU + Concursos Abertos:
+# Sincronizar DOU + Concursos Abertos + Previstos (ou --smart-sentinel):
 python -m worker.pipeline
 
-# Iniciar servidor web:
+# Iniciar servidor web (com sentinela em background):
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 ---
 
-## 4. Deploy Gratuito no Render e Automação 2x/Dia no GitHub Actions
+## 4. Deploy Gratuito no Render e Sentinela no GitHub Actions
 
-1. **Render (Site + PWA Instalável no Celular):** Conecte o repositório `villeneive/Projeto-DOU` em [dashboard.render.com/blueprints](https://dashboard.render.com/blueprints). O arquivo [`render.yaml`](render.yaml) configura tudo automaticamente. Após publicado, abra o link `https://...onrender.com` no celular e toque em **Baixar App** (Android) ou **Compartilhar → Adicionar à Tela de Início** (iPhone).
-2. **GitHub Actions (Coleta Automática 2x por dia útil):** Em **Settings → Secrets and variables → Actions** no GitHub, cadastre `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`, `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID`.
+1. **Render (Site + PWA Instalável no Celular):** Conecte o repositório `villeneive/Projeto-DOU` em [dashboard.render.com/blueprints](https://dashboard.render.com/blueprints). O arquivo [`render.yaml`](render.yaml) configura tudo automaticamente. No celular, toque em **Baixar App** (Android) ou **Compartilhar → Adicionar à Tela de Início** (iPhone).
+2. **GitHub Actions (Sentinela Automática):** Em **Settings → Secrets and variables → Actions** no GitHub, cadastre `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` e `APP_BASE_URL` (URL pública do seu app no Render).

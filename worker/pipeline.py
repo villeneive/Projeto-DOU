@@ -25,7 +25,13 @@ from services.calendar_service import detectar_colisoes_datas
 from services.demo_store import (
     obter_concursos_verificados_atuais,
     obter_edicoes_dou_verificadas,
+    obter_links_iniciais_verificados,
 )
+from services.dou_watcher import (
+    extrair_links_permanentes_do_panorama,
+    verificar_lancamento_dou,
+)
+from services.google_calendar_cloud import GoogleCalendarCloudService
 from services.supabase_client import SupabaseService, get_supabase_service
 from services.telegram_service import TelegramService
 from worker.dou_collector import DOUCollector, ultimo_dia_util
@@ -107,6 +113,7 @@ def sincronizar_base_verificada(db: SupabaseService) -> int:
         )
         sincronizados += 1
 
+    db.registrar_links_permanentes(obter_links_iniciais_verificados())
     return sincronizados
 
 
@@ -314,10 +321,42 @@ def executar_pipeline_diario(
                 }
             )
 
-    if ids_meus_concursos and not atualizacoes_meus_hoje:
+    # Arquiva permanentemente todos os links de cadernos e páginas filtradas do DOU
+    if hasattr(db_svc, "registrar_links_permanentes"):
+        links_coleta: list[dict[str, Any]] = []
+        for cad in getattr(coleta, "cadernos", None) or []:
+            links_coleta.append(
+                {
+                    "url": cad.url_leitor_completo,
+                    "titulo": f"{cad.nome} ({cad.total_paginas} págs)",
+                    "categoria": "CADERNO_DOU",
+                    "orgao_ou_secao": f"DOU {data_br}",
+                    "data_referencia": data_efetiva.isoformat(),
+                }
+            )
+        for mat in coleta.materias_filtradas:
+            links_coleta.append(
+                {
+                    "url": mat.url_materia,
+                    "titulo": f"{mat.secao} Pág. {mat.pagina} — {mat.tipo_ato}",
+                    "categoria": "ATO_DOU",
+                    "orgao_ou_secao": f"{mat.secao} · Pág. {mat.pagina}",
+                    "data_referencia": data_efetiva.isoformat(),
+                }
+            )
+        db_svc.registrar_links_permanentes(links_coleta)
+
+    if ids_meus_concursos:
         meus_finais = db_svc.listar_meus_concursos()
-        res_col = detectar_colisoes_datas(meus_finais)
-        db_svc.atualizar_alertas_colisao_em_lote(res_col.alertas_por_concurso)
+        if not atualizacoes_meus_hoje:
+            res_col = detectar_colisoes_datas(meus_finais)
+            db_svc.atualizar_alertas_colisao_em_lote(res_col.alertas_por_concurso)
+        # Sincroniza automaticamente a Google Agenda via Google Cloud caso haja atualização
+        if atualizacoes_meus_hoje and hasattr(db_svc, "ler_cofre_sistema"):
+            try:
+                GoogleCalendarCloudService().sincronizar_carteira_completa(db_svc, meus_finais)
+            except Exception as exc:
+                logger.warning("Aviso ao atualizar Google Agenda Cloud após retificação: %s", exc)
 
     if novas_movimentacoes_criadas > 0 or not coleta.materias_filtradas:
         db_svc.criar_notificacao(
@@ -354,18 +393,23 @@ def executar_pipeline_diario(
 
 def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Worker Diário do Radar DOU & Gestor de Concursos"
+        description="Worker Diário e Sentinela Automática do Radar DOU"
     )
     parser.add_argument(
         "--data",
         type=str,
         default=None,
-        help="Data alvo no formato YYYY-MM-DD (padrão: último dia útil).",
+        help="Data alvo no formato YYYY-MM-DD (padrão: hoje / último dia útil).",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Executa coleta e IA sem gravar no Supabase ou enviar Telegram real.",
+    )
+    parser.add_argument(
+        "--smart-sentinel",
+        action="store_true",
+        help="Modo Sentinela: sonda o DOU rapidamente e só roda o pipeline completo quando sair edição/extra nova.",
     )
     return parser.parse_args(argv)
 
@@ -383,7 +427,22 @@ def main() -> int:
     try:
         db = get_supabase_service()
         if not args.dry_run and db.is_configured:
-            semear_base_verificada_se_vazia(db)
+            sincronizar_base_verificada(db)
+
+        if args.smart_sentinel and not args.dry_run:
+            res_sent = verificar_lancamento_dou(
+                db=db,
+                forcar_pipeline=False,
+                data_alvo=data_alvo,
+                executar_pipeline_callback=lambda dt_nova: executar_pipeline_diario(
+                    data_alvo=dt_nova,
+                    dry_run=False,
+                    db=db,
+                ),
+            )
+            logger.info("Sentinela DOU concluída: %s", res_sent.get("status_atual"))
+            return 0
+
         executar_pipeline_diario(data_alvo=data_alvo, dry_run=args.dry_run, db=db)
         return 0
     except Exception as exc:

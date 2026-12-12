@@ -494,6 +494,115 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "atualizado_em": agora,
         },
         {
+            "id": "real-cmrb-ac-2026",
+            "edicao_id": "dou-2026-12-11",
+            "orgao": "Câmara Municipal de Rio Branco — Acre (Editais nº 01 e 02/2026)",
+            "sigla": "CMRB-AC",
+            "banca": "IDIB",
+            "status": "EM_ANDAMENTO",
+            "tem_vaga_acre": True,
+            "prova_no_acre": True,
+            "estados_abrangencia": ["AC"],
+            "vagas_totais": 13,
+            "salario_min": 3600.00,
+            "salario_max": 19404.00,
+            "escolaridade": "Nível Médio e Superior",
+            "data_inicio_inscricao": "2026-09-11",
+            "data_fim_inscricao": "2026-10-14",
+            "data_isencao": "2026-09-18",
+            "data_prova": "2026-11-22",
+            "link_edital": "https://concurso.idib.org.br/Concurso.aspx?ID=367",
+            "cronograma_detalhado": [
+                {
+                    "evento": "Encerramento das Inscrições (IDIB)",
+                    "data_inicio": "2026-10-14",
+                    "data_fim": "2026-10-14",
+                    "descricao": "Editais nº 01/2026 (Cargos Gerais / Polícia Legislativa) e nº 02/2026 (Procurador).",
+                },
+                {
+                    "evento": "Provas Objetivas Realizadas em Rio Branco/AC",
+                    "data_inicio": "2026-11-22",
+                    "data_fim": "2026-11-22",
+                    "descricao": "Gabaritos preliminares divulgados em 24/11/2026.",
+                },
+                {
+                    "evento": "Teste de Aptidão Física (TAF — Polícia Legislativa)",
+                    "data_inicio": "2027-01-10",
+                    "data_fim": "2027-01-10",
+                    "descricao": "Etapa física convocada para candidatos habilitados no cargo de Polícia Legislativa.",
+                },
+                {
+                    "evento": "Resultado Final Previsto no Cronograma Oficial",
+                    "data_inicio": "2027-03-18",
+                    "data_fim": "2027-03-18",
+                    "descricao": "Homologação final após recursos das etapas subsequentes.",
+                },
+            ],
+            "dados_completos": {
+                "cargos_destaque": [
+                    "Agente Legislativo",
+                    "Analista Legislativo",
+                    "Polícia Legislativa",
+                    "Procurador Legislativo (R$ 19.404,00)",
+                ],
+                "ultimo_tipo_movimentacao": "RESULTADO",
+                "ultimo_resumo_ia": "Concurso da Câmara Municipal de Rio Branco/AC (IDIB) EM ANDAMENTO: provas objetivas aplicadas em 22/11/2026, TAF da Polícia Legislativa em 10/01/2027 e resultado final previsto para 18/03/2027.",
+            },
+            "atualizado_em": agora,
+        },
+        {
+            "id": "real-camara-deputados-2026",
+            "edicao_id": "dou-2026-12-11",
+            "orgao": "Câmara dos Deputados (Edital nº 1/2026 — Analista Legislativo)",
+            "sigla": "CÂMARA DOS DEPUTADOS",
+            "banca": "Cebraspe",
+            "status": "EM_ANDAMENTO",
+            "tem_vaga_acre": False,
+            "prova_no_acre": True,
+            "estados_abrangencia": ["DF", "AC", "NACIONAL"],
+            "vagas_totais": 184,
+            "salario_min": 29462.25,
+            "salario_max": 29462.25,
+            "escolaridade": "Nível Superior",
+            "data_inicio_inscricao": "2026-10-15",
+            "data_fim_inscricao": "2026-11-17",
+            "data_isencao": "2026-10-21",
+            "data_prova": "2027-01-17",
+            "link_edital": "https://cdn.cebraspe.org.br/concursos/cd_26_analista/arquivos/BBE30D016054F40651E36AC7B302C3425BD148A39675CA840A5A0CCBFBB5F0F1.pdf",
+            "cronograma_detalhado": [
+                {
+                    "evento": "Encerramento das Inscrições (Cebraspe)",
+                    "data_inicio": "2026-11-17",
+                    "data_fim": "2026-11-17",
+                    "descricao": "66 vagas imediatas + 118 CR para Analista Legislativo.",
+                },
+                {
+                    "evento": "Divulgação dos Locais de Prova",
+                    "data_inicio": "2026-12-22",
+                    "data_fim": "2026-12-22",
+                    "descricao": "Aplicação em todas as 27 capitais (incluindo Rio Branco/AC).",
+                },
+                {
+                    "evento": "Aplicação das Provas Objetivas e Discursiva",
+                    "data_inicio": "2027-01-17",
+                    "data_fim": "2027-01-17",
+                    "descricao": "Manhã (objetiva, 5h) e tarde (discursiva, 3h) nas 27 capitais.",
+                },
+                {
+                    "evento": "Divulgação dos Gabaritos Oficiais Preliminares",
+                    "data_inicio": "2027-01-19",
+                    "data_fim": "2027-01-21",
+                    "descricao": "Consulta e prazo de recursos no portal do Cebraspe.",
+                },
+            ],
+            "dados_completos": {
+                "cargos_destaque": ["Analista Legislativo (diversas especialidades)"],
+                "ultimo_tipo_movimentacao": "NOVO_EDITAL",
+                "ultimo_resumo_ia": "Concurso da Câmara dos Deputados (Cebraspe) EM ANDAMENTO: 184 vagas (66 imediatas + 118 CR), locais de prova em 22/12/2026 e provas objetiva/discursiva em 17/01/2027 em todas as capitais (inclui Rio Branco/AC).",
+            },
+            "atualizado_em": agora,
+        },
+        {
             "id": "real-unifap-2026",
             "edicao_id": "dou-2026-12-09",
             "orgao": "Universidade Federal do Amapá",
@@ -539,40 +648,76 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "atualizado_em": agora,
         },
         # =====================================================================
-        # 2. CONCURSOS PREVISTOS & AUTORIZADOS (VERIFICADOS EM DEZEMBRO/2026)
+        # 2. CONCURSOS PREVISTOS & AUTORIZADOS (RIGOROSAMENTE AUDITADOS EM 12/12/2026)
+        #    Somente certames SEM edital publicado até 12/12/2026 e apenas com valores oficiais.
         # =====================================================================
+        {
+            "id": "prev-pm-ac-2027",
+            "edicao_id": "dou-2026-12-11",
+            "orgao": "Polícia Militar do Estado do Acre",
+            "sigla": "PM-AC",
+            "banca": "IDECAN (Contrato assinado)",
+            "status": "AUTORIZADO",
+            "tem_vaga_acre": True,
+            "prova_no_acre": True,
+            "estados_abrangencia": ["AC"],
+            "vagas_totais": 260,
+            "salario_min": 5007.40,
+            "salario_max": 5007.40,
+            "escolaridade": "Nível Superior",
+            "data_inicio_inscricao": None,
+            "data_fim_inscricao": None,
+            "data_isencao": None,
+            "data_prova": None,
+            "link_edital": "https://concursos.estrategia.com/portal/concurso-pm-acre/",
+            "cronograma_detalhado": [
+                {
+                    "evento": "Autorização Oficial e Contrato Assinado com o IDECAN",
+                    "data_inicio": "2026-12-03",
+                    "data_fim": "2026-12-03",
+                    "descricao": "260 vagas autorizadas para Soldado PM-AC (nível superior, inicial de R$ 5.007,40); edital em elaboração.",
+                }
+            ],
+            "dados_completos": {
+                "fase_atual": "Autorizado & Contrato Assinado com IDECAN (Dez/2026)",
+                "cargos_destaque": ["Aluno Soldado Combatente (260 vagas)"],
+                "ultimo_tipo_movimentacao": "AUTORIZACAO",
+                "ultimo_resumo_ia": "Concurso PM-AC autorizado pelo Governo do Acre com banca IDECAN contratada para 260 vagas de Soldado (nível superior, inicial R$ 5.007,40); aguarda publicação do edital.",
+            },
+            "atualizado_em": agora,
+        },
         {
             "id": "prev-aleac-2027",
             "edicao_id": "dou-2026-12-11",
             "orgao": "Assembleia Legislativa do Estado do Acre",
             "sigla": "ALEAC",
             "banca": "IDECAN (Contratada)",
-            "status": "PREVISTO",
+            "status": "AUTORIZADO",
             "tem_vaga_acre": True,
             "prova_no_acre": True,
             "estados_abrangencia": ["AC"],
             "vagas_totais": 50,
-            "salario_min": 4500.00,
-            "salario_max": 12400.00,
+            "salario_min": 5347.00,
+            "salario_max": 7553.00,
             "escolaridade": "Nível Médio e Superior",
             "data_inicio_inscricao": None,
             "data_fim_inscricao": None,
             "data_isencao": None,
             "data_prova": None,
-            "link_edital": "https://www.acheconcursos.com.br/noticias/concurso-aleac-2027-ja-tem-comissao-formada-93459",
+            "link_edital": "https://www.direcaoconcursos.com.br/noticias/concurso-aleac-termo-de-referencia",
             "cronograma_detalhado": [
                 {
-                    "evento": "Banca IDECAN Contratada (Diário Legislativo nº 5.387)",
+                    "evento": "Contrato Assinado com a Banca IDECAN (Diário Legislativo nº 5.387)",
                     "data_inicio": "2026-09-30",
                     "data_fim": "2026-09-30",
-                    "descricao": "Contrato assinado para oferta de 50 vagas efetivas no Acre; publicação do edital iminente.",
+                    "descricao": "Termo de Referência prevê 50 vagas imediatas + 50 CR (salários iniciais de R$ 5.347,00 a R$ 7.553,00); edital ainda não publicado.",
                 }
             ],
             "dados_completos": {
-                "fase_atual": "Banca Contratada (IDECAN)",
+                "fase_atual": "Banca IDECAN Contratada (50 vagas + 50 CR)",
                 "cargos_destaque": ["Técnico Legislativo", "Analista Legislativo", "Polícia Legislativa"],
-                "ultimo_tipo_movimentacao": "COMISSAO_FORMADA",
-                "ultimo_resumo_ia": "Banca IDECAN oficialmente contratada pela ALEAC para novo concurso com 50 vagas efetivas em Rio Branco/AC.",
+                "ultimo_tipo_movimentacao": "AUTORIZACAO",
+                "ultimo_resumo_ia": "ALEAC contratou o IDECAN para novo edital com 50 vagas imediatas + 50 CR (iniciais de R$ 5.347,00 a R$ 7.553,00 conforme Termo de Referência); edital pendente de publicação.",
             },
             "atualizado_em": agora,
         },
@@ -581,15 +726,15 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "edicao_id": "dou-2026-12-09",
             "orgao": "Conselho Regional de Medicina do Estado do Acre",
             "sigla": "CRM-AC",
-            "banca": "Em definição (Comissão formada)",
+            "banca": "A definir (Comissão instituída no DOU)",
             "status": "PREVISTO",
             "tem_vaga_acre": True,
             "prova_no_acre": True,
             "estados_abrangencia": ["AC"],
             "vagas_totais": 0,
-            "salario_min": 3800.00,
-            "salario_max": 14821.43,
-            "escolaridade": "Nível Médio e Superior",
+            "salario_min": None,
+            "salario_max": None,
+            "escolaridade": "A definir no Termo de Referência",
             "data_inicio_inscricao": None,
             "data_fim_inscricao": None,
             "data_isencao": None,
@@ -597,52 +742,17 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "link_edital": "https://www.acheconcursos.com.br/noticias/concurso-crm-ac-2027-forma-comissao-para-novo-edital-95072",
             "cronograma_detalhado": [
                 {
-                    "evento": "Comissão Organizadora Instituída no DOU (Resolução CRM-AC nº 4)",
+                    "evento": "Comissão Organizadora Publicada no DOU (Resolução CRM-AC nº 4)",
                     "data_inicio": "2026-12-02",
                     "data_fim": "2026-12-02",
-                    "descricao": "Grupo designado para escolha da banca e publicação do edital no Acre.",
+                    "descricao": "Comissão de 3 servidores instituída no DOU para levantar cargos/vagas e contratar a banca organizadora.",
                 }
             ],
             "dados_completos": {
-                "fase_atual": "Comissão Formada no DOU (02/12/2026)",
-                "cargos_destaque": ["Cargos Administrativos e Fiscalização (Quadro Efetivo)"],
+                "fase_atual": "Comissão Formada no DOU em 02/12/2026 (escolha de banca)",
+                "cargos_destaque": ["Quadro Efetivo do CRM-AC (quantitativo em definição pela comissão)"],
                 "ultimo_tipo_movimentacao": "COMISSAO_FORMADA",
-                "ultimo_resumo_ia": "Resolução CRM-AC nº 4 publicada no DOU de 02/12/2026 forma comissão organizadora para novo concurso efetivo no Acre (salários até R$ 14.821,43).",
-            },
-            "atualizado_em": agora,
-        },
-        {
-            "id": "prev-cmrb-ac-2027",
-            "edicao_id": "dou-2026-12-11",
-            "orgao": "Câmara Municipal de Rio Branco — Acre",
-            "sigla": "CMRB-AC",
-            "banca": "IDIB (Contratada)",
-            "status": "PREVISTO",
-            "tem_vaga_acre": True,
-            "prova_no_acre": True,
-            "estados_abrangencia": ["AC"],
-            "vagas_totais": 0,
-            "salario_min": 3600.00,
-            "salario_max": 11488.57,
-            "escolaridade": "Nível Médio e Superior",
-            "data_inicio_inscricao": None,
-            "data_fim_inscricao": None,
-            "data_isencao": None,
-            "data_prova": None,
-            "link_edital": "https://www.acheconcursos.com.br/noticias/concurso-camara-de-rio-branco-ac-banca-e-definida-e-edital-ja-pode-sair-93058",
-            "cronograma_detalhado": [
-                {
-                    "evento": "Banca IDIB Contratada pela Câmara de Rio Branco",
-                    "data_inicio": "2026-09-03",
-                    "data_fim": "2026-09-03",
-                    "descricao": "Banca contratada para cargos de níveis médio e superior em Rio Branco/AC (até R$ 11.488,57).",
-                }
-            ],
-            "dados_completos": {
-                "fase_atual": "Banca Contratada (IDIB)",
-                "cargos_destaque": ["Analista Legislativo", "Técnico Legislativo"],
-                "ultimo_tipo_movimentacao": "AUTORIZACAO",
-                "ultimo_resumo_ia": "Câmara Municipal de Rio Branco/AC contratou o IDIB para organizar novo concurso de níveis médio e superior com salários até R$ 11.488,57.",
+                "ultimo_resumo_ia": "Resolução CRM-AC nº 4 publicada no DOU de 02/12/2026 instituiu a comissão organizadora responsável por definir vagas e contratar a banca do próximo concurso no Acre.",
             },
             "atualizado_em": agora,
         },
@@ -651,75 +761,81 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "edicao_id": "dou-2026-12-11",
             "orgao": "Secretaria Especial da Receita Federal do Brasil",
             "sigla": "RFB",
-            "banca": "FGV (Contrato assinado)",
+            "banca": "FGV (Contrato formalizado)",
             "status": "AUTORIZADO",
             "tem_vaga_acre": True,
             "prova_no_acre": True,
             "estados_abrangencia": ["AC", "NACIONAL"],
             "vagas_totais": 146,
-            "salario_min": 13700.00,
-            "salario_max": 24115.00,
+            "salario_min": 12735.99,
+            "salario_max": 32504.91,
             "escolaridade": "Nível Superior",
             "data_inicio_inscricao": None,
             "data_fim_inscricao": None,
             "data_isencao": None,
             "data_prova": None,
-            "link_edital": "https://www.acheconcursos.com.br/concursos-previstos",
+            "link_edital": "https://www.gov.br/fazenda/pt-br/assuntos/noticias/2026/dezembro/receita-federal-formaliza-contratacao-da-fgv-para-realizacao-do-concurso-da-carreira-tributaria-e-aduaneira",
             "cronograma_detalhado": [
                 {
-                    "evento": "Assinatura do Contrato com a Banca FGV",
-                    "data_inicio": "2026-12-08",
-                    "data_fim": "2026-12-08",
-                    "descricao": "Edital iminente previsto até janeiro de 2027 com aplicação em todas as capitais (inclui Rio Branco/AC).",
-                }
+                    "evento": "Autorização MGI (Portaria nº 5.505/2026 — 146 vagas)",
+                    "data_inicio": "2026-07-03",
+                    "data_fim": "2026-07-03",
+                    "descricao": "30 vagas para Auditor-Fiscal e 116 vagas para Analista-Tributário.",
+                },
+                {
+                    "evento": "Formalização do Contrato com a Banca FGV (gov.br/fazenda)",
+                    "data_inicio": "2026-12-07",
+                    "data_fim": "2026-12-07",
+                    "descricao": "Edital de abertura iminente com provas em todas as capitais (inclui Rio Branco/AC).",
+                },
             ],
             "dados_completos": {
-                "fase_atual": "Autorizado & Contrato com FGV Assinado (08/12/2026)",
-                "cargos_destaque": ["Auditor-Fiscal da Receita Federal", "Analista-Tributário da Receita Federal"],
+                "fase_atual": "Autorizado & Contrato com FGV Formalizado (07/12/2026)",
+                "cargos_destaque": ["Auditor-Fiscal (30 vagas — até R$ 32.504,91)", "Analista-Tributário (116 vagas — inicial R$ 12.735,99)"],
                 "ultimo_tipo_movimentacao": "AUTORIZACAO",
-                "ultimo_resumo_ia": "Receita Federal e FGV assinaram contrato em dezembro de 2026 para novo edital com 146 vagas (remuneração até R$ 24,1 mil e provas em todas as capitais, incluindo AC).",
+                "ultimo_resumo_ia": "Ministério da Fazenda/RFB formalizou em 07/12/2026 a contratação da FGV para 146 vagas autorizadas (30 Auditor-Fiscal e 116 Analista-Tributário); edital ainda não publicado.",
             },
             "atualizado_em": agora,
         },
         {
             "id": "prev-anpd-2027",
             "edicao_id": "dou-2026-12-09",
-            "orgao": "Autoridade Nacional de Proteção de Dados",
+            "orgao": "Agência Nacional de Proteção de Dados",
             "sigla": "ANPD",
-            "banca": "Cebraspe (Definida)",
+            "banca": "Cebraspe (Contratado)",
             "status": "AUTORIZADO",
             "tem_vaga_acre": False,
             "prova_no_acre": True,
             "estados_abrangencia": ["DF", "NACIONAL"],
             "vagas_totais": 50,
-            "salario_min": 9200.00,
-            "salario_max": 17700.00,
+            "salario_min": None,
+            "salario_max": None,
             "escolaridade": "Nível Superior",
             "data_inicio_inscricao": None,
             "data_fim_inscricao": None,
             "data_isencao": None,
             "data_prova": None,
-            "link_edital": "https://www.acheconcursos.com.br/concursos-previstos",
+            "link_edital": "https://www.concursoanpd.com.br/edital-anpd",
             "cronograma_detalhado": [
                 {
-                    "evento": "Definição do Cebraspe como Banca Organizadora",
+                    "evento": "Cebraspe Contratado e Fiscais Designadas (Portaria SGI/ANPD nº 811/2026)",
                     "data_inicio": "2026-12-02",
                     "data_fim": "2026-12-02",
-                    "descricao": "Concurso autorizado para 50 vagas efetivas com edital iminente.",
+                    "descricao": "Termo de Referência nº 111/2026 prevê 50 vagas imediatas e provas estimadas para abril/2027; aguarda publicação do edital.",
                 }
             ],
             "dados_completos": {
-                "fase_atual": "Autorizado & Banca Cebraspe Definida (02/12/2026)",
-                "cargos_destaque": ["Especialista em Regulação de Proteção de Dados", "Analista Administrativo"],
+                "fase_atual": "Autorizado & Banca Cebraspe Contratada (Portaria nº 811 de 02/12/2026)",
+                "cargos_destaque": ["Especialista em Regulação de Proteção de Dados", "Cargos Efetivos da ANPD (50 vagas)"],
                 "ultimo_tipo_movimentacao": "AUTORIZACAO",
-                "ultimo_resumo_ia": "Cebraspe definido em 02/12/2026 como banca do concurso autorizado da ANPD para 50 vagas efetivas (até R$ 17,7 mil).",
+                "ultimo_resumo_ia": "ANPD contratou o Cebraspe e designou fiscais do contrato em 02/12/2026 para o concurso autorizado de 50 vagas efetivas; edital previsto para dezembro/2026.",
             },
             "atualizado_em": agora,
         },
         {
             "id": "prev-agu-unificado-2027",
             "edicao_id": "dou-2026-12-09",
-            "orgao": "Advocacia-Geral da União e PGFN / PGF / Bacen (Concurso Unificado)",
+            "orgao": "Advocacia-Geral da União — Concurso Unificado (AGU, PGF, PGFN e Bacen)",
             "sigla": "AGU",
             "banca": "Cebraspe (Definida)",
             "status": "AUTORIZADO",
@@ -734,17 +850,17 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "data_fim_inscricao": None,
             "data_isencao": None,
             "data_prova": None,
-            "link_edital": "https://blog.grancursosonline.com.br/concursos-federais/",
+            "link_edital": "https://cj.estrategia.com/portal/concurso-agu-unificado/",
             "cronograma_detalhado": [
                 {
-                    "evento": "Banca Cebraspe Definida para o Certame Unificado",
-                    "data_inicio": "2026-12-08",
-                    "data_fim": "2026-12-08",
-                    "descricao": "50 vagas Advogado da União, 50 Procurador da Fazenda, 50 Procurador Federal e 20 Procurador do Banco Central.",
+                    "evento": "Regulamento Publicado no DOU e Banca Cebraspe Definida",
+                    "data_inicio": "2026-12-02",
+                    "data_fim": "2026-12-02",
+                    "descricao": "50 Advogado da União, 50 Procurador da Fazenda Nacional, 50 Procurador Federal e 20 Procurador do Banco Central; aguarda edital.",
                 }
             ],
             "dados_completos": {
-                "fase_atual": "Autorizado & Banca Cebraspe Definida",
+                "fase_atual": "Regulamento Publicado & Cebraspe Definido (02/12/2026)",
                 "cargos_destaque": [
                     "Advogado da União (50)",
                     "Procurador da Fazenda Nacional (50)",
@@ -752,7 +868,7 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
                     "Procurador do Banco Central (20)",
                 ],
                 "ultimo_tipo_movimentacao": "AUTORIZACAO",
-                "ultimo_resumo_ia": "Seleção unificada da AGU/PGFN/PGF/Bacen tem banca Cebraspe definida para 170 vagas com inicial de R$ 27.264,30.",
+                "ultimo_resumo_ia": "AGU publicou regulamento em 02/12/2026 e escolheu o Cebraspe para o Concurso Unificado com 170 vagas jurídicas federais (inicial R$ 27.264,30); aguarda publicação dos editais.",
             },
             "atualizado_em": agora,
         },
@@ -761,33 +877,33 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "edicao_id": "dou-2026-12-09",
             "orgao": "Controladoria-Geral do Estado do Acre",
             "sigla": "CGE-AC",
-            "banca": "Em definição (Comissão formada)",
+            "banca": "Não definida (Fase de planejamento)",
             "status": "PREVISTO",
             "tem_vaga_acre": True,
             "prova_no_acre": True,
             "estados_abrangencia": ["AC"],
             "vagas_totais": 0,
-            "salario_min": 5200.00,
-            "salario_max": 14500.00,
+            "salario_min": None,
+            "salario_max": None,
             "escolaridade": "Nível Médio e Superior",
             "data_inicio_inscricao": None,
             "data_fim_inscricao": None,
             "data_isencao": None,
             "data_prova": None,
-            "link_edital": "https://blog.grancursosonline.com.br/concursos-acre-ac/",
+            "link_edital": "https://7fontesconcursos.com.br/blog/concurso-cge-ac",
             "cronograma_detalhado": [
                 {
-                    "evento": "Comissão Organizadora Formada no Estado do Acre",
-                    "data_inicio": "2026-11-17",
-                    "data_fim": "2026-11-17",
-                    "descricao": "Preparação do projeto básico para Auditor e Técnico de Controle Interno.",
+                    "evento": "Previsão no Plano de Integridade e Planejamento Estratégico 2026–2029",
+                    "data_inicio": "2026-09-24",
+                    "data_fim": "2026-09-24",
+                    "descricao": "1º concurso previsto para Auditor e Técnico de Controle Interno; aguarda lei de criação das carreiras e definição de vagas/banca.",
                 }
             ],
             "dados_completos": {
-                "fase_atual": "Comissão Organizadora Formada",
+                "fase_atual": "Previsto no Plano Estratégico 2026–2029 (aguarda criação das vagas)",
                 "cargos_destaque": ["Auditor de Controle Interno", "Técnico de Controle Interno"],
                 "ultimo_tipo_movimentacao": "COMISSAO_FORMADA",
-                "ultimo_resumo_ia": "CGE-AC conta com comissão organizadora formada para novo concurso de Auditor e Técnico de Controle Interno no Acre.",
+                "ultimo_resumo_ia": "Previsto no Plano de Integridade e Planejamento Estratégico 2026–2029 da CGE-AC; ainda sem lei de vagas, remuneração ou banca contratada.",
             },
             "atualizado_em": agora,
         },
@@ -796,33 +912,33 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "edicao_id": "dou-2026-12-09",
             "orgao": "Defensoria Pública do Estado do Acre (Quadro de Apoio)",
             "sigla": "DPE-AC",
-            "banca": "A definir (Previsto na LOA)",
+            "banca": "Não definida (Previsão na LOA 2026)",
             "status": "PREVISTO",
             "tem_vaga_acre": True,
             "prova_no_acre": True,
             "estados_abrangencia": ["AC"],
             "vagas_totais": 0,
-            "salario_min": 3900.00,
-            "salario_max": 7600.00,
+            "salario_min": None,
+            "salario_max": None,
             "escolaridade": "Nível Médio e Superior",
             "data_inicio_inscricao": None,
             "data_fim_inscricao": None,
             "data_isencao": None,
             "data_prova": None,
-            "link_edital": "https://blog.grancursosonline.com.br/concursos-acre-ac/",
+            "link_edital": "https://www.direcaoconcursos.com.br/noticias/concurso-dpe-ac-recursos-loa-2026",
             "cronograma_detalhado": [
                 {
-                    "evento": "Previsão Orçamentária Confirmada na LOA",
-                    "data_inicio": "2026-11-17",
-                    "data_fim": "2026-11-17",
-                    "descricao": "Previsão para cargos efetivos de Analista e Técnico da DPE-AC.",
+                    "evento": "Dotação Orçamentária Autorizada na LOA 2026",
+                    "data_inicio": "2026-01-12",
+                    "data_fim": "2026-01-12",
+                    "descricao": "Recursos reservados na Lei Orçamentária Anual do Acre; aguarda comissão e definição de vagas/banca.",
                 }
             ],
             "dados_completos": {
-                "fase_atual": "Previsto na LOA",
-                "cargos_destaque": ["Analista da Defensoria", "Técnico Administrativo"],
+                "fase_atual": "Recursos reservados na LOA 2026 (sem banca definida)",
+                "cargos_destaque": ["Quadro de Apoio Administrativo e Técnico"],
                 "ultimo_tipo_movimentacao": "AUTORIZACAO",
-                "ultimo_resumo_ia": "Concurso para servidores efetivos da DPE-AC consta no planejamento orçamentário com remunerações até R$ 7,6 mil.",
+                "ultimo_resumo_ia": "LOA 2026 do Estado do Acre reservou recursos para certame de apoio da DPE-AC; ainda sem comissão ativa, vagas ou banca anunciadas.",
             },
             "atualizado_em": agora,
         },
@@ -831,33 +947,33 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
             "edicao_id": "dou-2026-12-09",
             "orgao": "Instituto Nacional do Seguro Social",
             "sigla": "INSS",
-            "banca": "A definir (Pedido ao MGI)",
+            "banca": "Não definida (Aguarda autorização do MGI)",
             "status": "PREVISTO",
             "tem_vaga_acre": True,
             "prova_no_acre": True,
             "estados_abrangencia": ["AC", "NACIONAL"],
             "vagas_totais": 0,
-            "salario_min": 9767.20,
-            "salario_max": 14166.99,
-            "escolaridade": "Nível Superior",
+            "salario_min": None,
+            "salario_max": None,
+            "escolaridade": "Nível Médio / Superior",
             "data_inicio_inscricao": None,
             "data_fim_inscricao": None,
             "data_isencao": None,
             "data_prova": None,
-            "link_edital": "https://www.acheconcursos.com.br/concursos-previstos",
+            "link_edital": "https://www.acheconcursos.com.br/noticias/inss-pede-concurso-com-10-mil-vagas-ao-mgi-veja-cargos-94881",
             "cronograma_detalhado": [
                 {
-                    "evento": "Pedido de Novo Concurso Encaminhado ao MGI",
+                    "evento": "Solicitação de 10.000 Vagas Confirmada junto ao MGI",
                     "data_inicio": "2026-11-25",
                     "data_fim": "2026-11-25",
-                    "descricao": "Previsão de edital para cargos de nível superior em 2027 com abrangência nacional (incluindo gerências no Acre).",
+                    "descricao": "Pedido para 8.501 vagas de Técnico e 1.499 de Analista do Seguro Social; ainda aguarda portaria de autorização do MGI para 2027.",
                 }
             ],
             "dados_completos": {
-                "fase_atual": "Solicitado ao MGI para 2027",
-                "cargos_destaque": ["Analista do Seguro Social", "Perito Médico Federal"],
+                "fase_atual": "Pedido de 10 mil vagas em análise no MGI (não autorizado ainda)",
+                "cargos_destaque": ["Técnico do Seguro Social (pedido)", "Analista do Seguro Social (pedido)"],
                 "ultimo_tipo_movimentacao": "COMISSAO_FORMADA",
-                "ultimo_resumo_ia": "INSS formalizou pedido de novo concurso ao MGI com previsão de edital para nível superior em 2027.",
+                "ultimo_resumo_ia": "Presidência do INSS confirmou pedido ao MGI para novo concurso em 2027 (8.501 Técnicos e 1.499 Analistas); ainda sem autorização oficial publicada no DOU.",
             },
             "atualizado_em": agora,
         },
@@ -865,6 +981,72 @@ def obter_concursos_verificados_atuais() -> list[dict[str, Any]]:
     for item in itens:
         item.setdefault("dados_completos", {})["verificado_rigoroso"] = True
     return itens
+
+
+def obter_links_iniciais_verificados() -> list[dict[str, Any]]:
+    """Retorna todos os links oficiais verificados já existentes para semear o acervo permanente."""
+    agora = datetime.now(timezone.utc).isoformat()
+    links: list[dict[str, Any]] = []
+
+    for ed in obter_edicoes_dou_verificadas():
+        links.append(
+            {
+                "url": ed["url_pdf_completo"],
+                "titulo": f"DOU Edição {ed['edicao']} ({ed['data_publicacao']})",
+                "categoria": "CADERNO_DOU",
+                "orgao_ou_secao": "Imprensa Nacional — DOU",
+                "data_referencia": ed["data_publicacao"],
+                "registrado_em": agora,
+            }
+        )
+
+    pan = obter_panorama_dou_fallback("2026-12-11") or {}
+    for cad in pan.get("cadernos") or []:
+        links.append(
+            {
+                "url": cad["url_leitor_completo"],
+                "titulo": f"{cad['nome']} ({cad['total_paginas']} págs)",
+                "categoria": "CADERNO_DOU",
+                "orgao_ou_secao": "DOU 11/12/2026",
+                "data_referencia": "2026-12-11",
+                "registrado_em": agora,
+            }
+        )
+    for ato in pan.get("atos_concursos") or []:
+        links.append(
+            {
+                "url": ato["url_leitor_pagina"],
+                "titulo": f"{ato['titulo']} — {ato['categoria']}",
+                "categoria": "ATO_DOU",
+                "orgao_ou_secao": ato["secao"],
+                "data_referencia": "2026-12-11",
+                "registrado_em": agora,
+            }
+        )
+
+    for conc in obter_concursos_verificados_atuais():
+        url = conc.get("link_edital")
+        if not url:
+            continue
+        dc = conc.get("dados_completos") or {}
+        cat = (
+            "ATO_PREPARATORIO"
+            if conc["status"] in ("PREVISTO", "AUTORIZADO")
+            else ("RETIFICACAO" if dc.get("ultimo_tipo_movimentacao") == "RETIFICACAO" else "EDITAL_CONCURSO")
+        )
+        sigla = conc.get("sigla")
+        links.append(
+            {
+                "url": url,
+                "titulo": f"{sigla + ' — ' if sigla else ''}{conc['orgao']}",
+                "categoria": cat,
+                "orgao_ou_secao": sigla or conc["orgao"],
+                "data_referencia": "2026-12-12",
+                "registrado_em": agora,
+            }
+        )
+
+    return links
 
 
 class DemoMemoryStore:

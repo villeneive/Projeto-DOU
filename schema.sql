@@ -212,3 +212,38 @@ CREATE INDEX IF NOT EXISTS idx_notificacoes_nao_lidas
 
 CREATE INDEX IF NOT EXISTS idx_notificacoes_fts
     ON public.notificacoes_sistema USING GIN (fts_notificacao);
+
+-- =============================================================================
+-- 6. TABELA: acervo_links
+-- Registro permanente e imutável de todos os links capturados (DOU, editais, retificações)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.acervo_links (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    url TEXT NOT NULL UNIQUE,
+    titulo TEXT NOT NULL,
+    categoria TEXT NOT NULL DEFAULT 'EDITAL_CONCURSO'
+        CHECK (categoria IN (
+            'CADERNO_DOU',
+            'ATO_DOU',
+            'EDITAL_CONCURSO',
+            'RETIFICACAO',
+            'ATO_PREPARATORIO'
+        )),
+    orgao_ou_secao TEXT,
+    data_referencia DATE NOT NULL DEFAULT CURRENT_DATE,
+    registrado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_acervo_links_data
+    ON public.acervo_links (data_referencia DESC, registrado_em DESC);
+
+-- =============================================================================
+-- 7. TABELA: integracoes_sistema
+-- Estado persistente do Google Cloud OAuth2 (Google Calendar API) e Sentinela DOU
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.integracoes_sistema (
+    chave TEXT PRIMARY KEY,
+    dados JSONB NOT NULL DEFAULT '{}'::jsonb,
+    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+

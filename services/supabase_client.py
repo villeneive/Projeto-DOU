@@ -23,6 +23,9 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
+CHAVE_COFRE_SISTEMA = "__radardou_system_vault__"
+_COFRE_MEMORIA_LOCAL: dict[str, Any] = {}
+
 
 def normalizar_slug(texto: Optional[str]) -> str:
     """Remove acentos, caracteres especiais e padroniza string para chave única."""
@@ -169,7 +172,19 @@ class SupabaseService:
             .upsert(payload, on_conflict="data_publicacao")
             .execute()
         )
-        return resp.data[0]
+        salvo = resp.data[0]
+        self.registrar_links_permanentes(
+            [
+                {
+                    "url": url_pdf_completo,
+                    "titulo": f"DOU Edição {edicao_valida} ({data_iso})",
+                    "categoria": "CADERNO_DOU",
+                    "orgao_ou_secao": "Imprensa Nacional — DOU",
+                    "data_referencia": data_iso,
+                }
+            ]
+        )
+        return salvo
 
     def obter_edicao_por_data(self, data_iso: str) -> Optional[dict[str, Any]]:
         if not self.is_configured:
@@ -294,6 +309,15 @@ class SupabaseService:
         mudancas: list[str] = []
 
         if not existente:
+            dados_comp_novo = dict(dados.get("dados_completos") or {})
+            if dados.get("link_edital"):
+                dados_comp_novo["historico_links"] = [
+                    {
+                        "url": dados["link_edital"],
+                        "rotulo": dados.get("tipo_movimentacao") or "EDITAL_OFICIAL",
+                        "registrado_em": datetime.now(timezone.utc).isoformat(),
+                    }
+                ]
             payload_novo = {
                 "edicao_id": edicao_id,
                 "chave_unica": chave_unica,
@@ -314,19 +338,41 @@ class SupabaseService:
                 "data_prova": dados.get("data_prova"),
                 "link_edital": dados.get("link_edital"),
                 "cronograma_detalhado": dados.get("cronograma_detalhado") or [],
-                "dados_completos": dados.get("dados_completos") or {},
+                "dados_completos": dados_comp_novo,
             }
             resp = self.client.table("concursos").insert(payload_novo).execute()
-            return resp.data[0], True, ["Novo concurso registrado no Radar DOU"]
+            criado_reg = resp.data[0]
+            if dados.get("link_edital"):
+                cat_link = (
+                    "ATO_PREPARATORIO"
+                    if payload_novo["status"] in ("PREVISTO", "AUTORIZADO")
+                    else ("RETIFICACAO" if dados.get("tipo_movimentacao") == "RETIFICACAO" else "EDITAL_CONCURSO")
+                )
+                self.registrar_links_permanentes(
+                    [
+                        {
+                            "url": str(dados["link_edital"]),
+                            "titulo": f"{sigla + ' — ' if sigla else ''}{orgao}",
+                            "categoria": cat_link,
+                            "orgao_ou_secao": sigla or orgao,
+                            "data_referencia": date.today().isoformat(),
+                        }
+                    ]
+                )
+            return criado_reg, True, ["Novo concurso registrado no Radar DOU"]
 
         dados_antigos = dict(existente.get("dados_completos") or {})
         dados_novos = dict(dados.get("dados_completos") or {})
+        eh_verificado = bool(dados_novos.get("verificado_rigoroso"))
 
-        # Blindagem de veracidade: card genérico de abertura não pode regredir edital já retificado
         fonte_portal_abertura = (
             dados_novos.get("fonte_coleta") == "PORTAL_CONCURSOS_ATIVOS"
             and dados.get("tipo_movimentacao") != "RETIFICACAO"
-            and not dados_novos.get("verificado_rigoroso")
+            and not eh_verificado
+        )
+        fonte_portal_previsto = (
+            dados_novos.get("fonte_coleta") == "PORTAL_CONCURSOS_PREVISTOS"
+            and not eh_verificado
         )
         existente_retificado = (
             dados_antigos.get("ultimo_tipo_movimentacao") == "RETIFICACAO"
@@ -345,10 +391,10 @@ class SupabaseService:
 
         payload_update: dict[str, Any] = {
             "edicao_id": edicao_id or existente.get("edicao_id"),
-            "chave_unica": chave_unica if dados_novos.get("verificado_rigoroso") else (existente.get("chave_unica") or chave_unica),
+            "chave_unica": chave_unica if eh_verificado else (existente.get("chave_unica") or chave_unica),
             "atualizado_em": datetime.now(timezone.utc).isoformat(),
         }
-        if dados_novos.get("verificado_rigoroso") and orgao:
+        if eh_verificado and orgao:
             payload_update["orgao"] = orgao
 
         campos_atualizaveis = [
@@ -367,11 +413,27 @@ class SupabaseService:
         ]
 
         campos_datas_prorrogaveis = {"data_fim_inscricao", "data_isencao", "data_prova"}
+        status_antigo = str(existente.get("status") or "")
 
         for campo in campos_atualizaveis:
             novo_valor = dados.get(campo)
             valor_antigo = existente.get(campo)
+
+            # Em auditoria rigorosa, permite limpar salários/vagas antes estimados não oficiais
+            if eh_verificado and campo in ("salario_min", "salario_max", "vagas_totais") and campo in dados:
+                if novo_valor != valor_antigo:
+                    payload_update[campo] = novo_valor
+                continue
+
             if novo_valor is None or novo_valor == "" or novo_valor == 0:
+                continue
+
+            # Impede que notícia pré-edital rebaixe concurso que já tem edital aberto ou em andamento
+            if not eh_verificado and campo == "status":
+                if status_antigo in ("INSCRICOES_ABERTAS", "EM_ANDAMENTO", "ENCERRADO") and novo_valor in ("PREVISTO", "AUTORIZADO"):
+                    continue
+
+            if fonte_portal_previsto and status_antigo in ("INSCRICOES_ABERTAS", "EM_ANDAMENTO", "ENCERRADO"):
                 continue
 
             if fonte_portal_abertura:
@@ -400,10 +462,9 @@ class SupabaseService:
         ufs_novas = set(dados.get("estados_abrangencia") or [])
         payload_update["estados_abrangencia"] = sorted(ufs_atuais | ufs_novas)
 
-        if dados_novos.get("verificado_rigoroso") and dados.get("cronograma_detalhado"):
-            # Cronograma oficial retificado substitui datas antigas conflitantes
+        if eh_verificado and dados.get("cronograma_detalhado"):
             payload_update["cronograma_detalhado"] = list(dados["cronograma_detalhado"])
-        elif fonte_portal_abertura and existente_retificado:
+        elif (fonte_portal_abertura or fonte_portal_previsto) and existente_retificado:
             payload_update["cronograma_detalhado"] = list(existente.get("cronograma_detalhado") or [])
         else:
             payload_update["cronograma_detalhado"] = mesclar_cronogramas(
@@ -411,12 +472,30 @@ class SupabaseService:
                 dados.get("cronograma_detalhado"),
             )
 
-        if fonte_portal_abertura and existente_retificado:
+        # Preserva histórico permanente de todos os links já associados ao concurso
+        hist_links: list[dict[str, Any]] = list(dados_antigos.get("historico_links") or [])
+        urls_hist = {str(item.get("url")) for item in hist_links if isinstance(item, dict) and item.get("url")}
+        for url_cand, rotulo_cand in (
+            (existente.get("link_edital"), "PUBLICACAO_ANTERIOR"),
+            (dados.get("link_edital"), dados.get("tipo_movimentacao") or "PUBLICACAO_ATUAL"),
+        ):
+            if url_cand and str(url_cand) not in urls_hist:
+                hist_links.append(
+                    {
+                        "url": str(url_cand),
+                        "rotulo": str(rotulo_cand),
+                        "registrado_em": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+                urls_hist.add(str(url_cand))
+
+        if (fonte_portal_abertura or fonte_portal_previsto) and existente_retificado:
             for k, v in dados_novos.items():
                 if v is not None and k not in ("ultimo_resumo_ia", "ultimo_tipo_movimentacao"):
                     dados_antigos.setdefault(k, v)
         else:
             dados_antigos.update({k: v for k, v in dados_novos.items() if v is not None})
+        dados_antigos["historico_links"] = hist_links
         payload_update["dados_completos"] = dados_antigos
 
         resp = (
@@ -425,7 +504,28 @@ class SupabaseService:
             .eq("id", existente["id"])
             .execute()
         )
-        return resp.data[0], False, mudancas
+        atualizado_reg = resp.data[0]
+
+        if dados.get("link_edital"):
+            st_final = payload_update.get("status") or status_antigo
+            cat_link = (
+                "ATO_PREPARATORIO"
+                if st_final in ("PREVISTO", "AUTORIZADO")
+                else ("RETIFICACAO" if dados.get("tipo_movimentacao") == "RETIFICACAO" else "EDITAL_CONCURSO")
+            )
+            self.registrar_links_permanentes(
+                [
+                    {
+                        "url": str(dados["link_edital"]),
+                        "titulo": f"{(sigla or existente.get('sigla') or '') + ' — ' if (sigla or existente.get('sigla')) else ''}{orgao}",
+                        "categoria": cat_link,
+                        "orgao_ou_secao": sigla or existente.get("sigla") or orgao,
+                        "data_referencia": date.today().isoformat(),
+                    }
+                ]
+            )
+
+        return atualizado_reg, False, mudancas
 
     def atualizar_cronograma_concurso(
         self,
@@ -464,6 +564,7 @@ class SupabaseService:
             return []
 
         def aplicar_filtros(q: Any, usar_fts: bool = True) -> Any:
+            q = q.neq("chave_unica", CHAVE_COFRE_SISTEMA)
             if apenas_acre or aba == "radar_acre":
                 q = q.or_("tem_vaga_acre.eq.true,prova_no_acre.eq.true")
 
@@ -816,7 +917,8 @@ class SupabaseService:
 
         todos = (
             self.client.table("concursos")
-            .select("id, status, tem_vaga_acre, prova_no_acre")
+            .select("id, chave_unica, status, tem_vaga_acre, prova_no_acre")
+            .neq("chave_unica", CHAVE_COFRE_SISTEMA)
             .execute()
             .data
             or []
@@ -849,6 +951,153 @@ class SupabaseService:
             "colisoes_ativas": colisoes,
             "notificacoes_nao_lidas": self.contar_notificacoes_nao_lidas(),
         }
+
+    # =========================================================================
+    # 7. COFRE PERSISTENTE (GOOGLE CLOUD OAUTH, SENTINELA DOU & ACERVO DE LINKS)
+    # =========================================================================
+
+    def ler_cofre_sistema(self) -> dict[str, Any]:
+        """
+        Lê configurações persistentes (tokens OAuth2 do Google Cloud, estado da
+        Sentinela DOU e acervo permanente de links) direto do PostgreSQL sem exigir
+        migração manual em bancos já criados.
+        """
+        if not self.is_configured or not self._client:
+            return dict(_COFRE_MEMORIA_LOCAL)
+
+        try:
+            resp = (
+                self.client.table("concursos")
+                .select("id, dados_completos")
+                .eq("chave_unica", CHAVE_COFRE_SISTEMA)
+                .limit(1)
+                .execute()
+            )
+            if resp.data:
+                return dict(resp.data[0].get("dados_completos") or {})
+        except Exception as exc:
+            logger.debug("Fallback memória ao ler cofre do sistema: %s", exc)
+
+        return dict(_COFRE_MEMORIA_LOCAL)
+
+    def salvar_cofre_sistema(self, dados_parciais: dict[str, Any]) -> dict[str, Any]:
+        """Mescla e persiste estado no cofre JSONB do PostgreSQL (e cache local)."""
+        atual = self.ler_cofre_sistema()
+        atual.update(dados_parciais)
+        _COFRE_MEMORIA_LOCAL.update(atual)
+
+        if not self.is_configured or not self._client:
+            return atual
+
+        try:
+            resp = (
+                self.client.table("concursos")
+                .select("id")
+                .eq("chave_unica", CHAVE_COFRE_SISTEMA)
+                .limit(1)
+                .execute()
+            )
+            if resp.data:
+                self.client.table("concursos").update(
+                    {
+                        "dados_completos": atual,
+                        "atualizado_em": datetime.now(timezone.utc).isoformat(),
+                    }
+                ).eq("id", resp.data[0]["id"]).execute()
+            else:
+                self.client.table("concursos").insert(
+                    {
+                        "chave_unica": CHAVE_COFRE_SISTEMA,
+                        "orgao": "Cofre Interno Radar DOU",
+                        "sigla": "SYS",
+                        "status": "ENCERRADO",
+                        "dados_completos": atual,
+                    }
+                ).execute()
+        except Exception as exc:
+            logger.warning("Aviso ao persistir cofre do sistema no Supabase: %s", exc)
+
+        return atual
+
+    def registrar_links_permanentes(self, novos_links: list[dict[str, Any]]) -> int:
+        """
+        Grava links de forma permanente e cumulativa (append-only por URL) para
+        garantir que todo link registrado de hoje em diante continue sempre disponível.
+        """
+        if not novos_links:
+            return 0
+
+        try:
+            cofre = self.ler_cofre_sistema()
+            acervo_atual: list[dict[str, Any]] = list(cofre.get("acervo_links") or [])
+            mapa_por_url: dict[str, dict[str, Any]] = {
+                str(x.get("url")).strip(): x
+                for x in acervo_atual
+                if isinstance(x, dict) and x.get("url")
+            }
+
+            adicionados = 0
+            agora_iso = datetime.now(timezone.utc).isoformat()
+            hoje_iso = date.today().isoformat()
+
+            for item in novos_links:
+                url = str(item.get("url") or "").strip()
+                if not url or not (url.startswith("http") or url.startswith("/api/dou/")):
+                    continue
+                if url in mapa_por_url:
+                    continue
+
+                registro = {
+                    "url": url,
+                    "titulo": str(item.get("titulo") or url).strip(),
+                    "categoria": str(item.get("categoria") or "EDITAL_CONCURSO").strip(),
+                    "orgao_ou_secao": str(item.get("orgao_ou_secao") or "DOU").strip(),
+                    "data_referencia": str(item.get("data_referencia") or hoje_iso)[:10],
+                    "registrado_em": str(item.get("registrado_em") or agora_iso),
+                }
+                acervo_atual.append(registro)
+                mapa_por_url[url] = registro
+                adicionados += 1
+
+            if adicionados > 0:
+                self.salvar_cofre_sistema({"acervo_links": acervo_atual})
+            return adicionados
+        except Exception as exc:
+            logger.debug("Registro de links ignorado em mock/teste: %s", exc)
+            return 0
+
+    def listar_links_permanentes(
+        self,
+        busca: Optional[str] = None,
+        categoria: Optional[str] = None,
+        limite: int = 400,
+    ) -> list[dict[str, Any]]:
+        cofre = self.ler_cofre_sistema()
+        lista: list[dict[str, Any]] = list(cofre.get("acervo_links") or [])
+
+        if categoria and categoria.strip() and categoria.upper() != "TODAS":
+            cat_up = categoria.strip().upper()
+            lista = [x for x in lista if str(x.get("categoria") or "").upper() == cat_up]
+
+        if busca and busca.strip():
+            termo = normalizar_slug(busca).replace("-", " ")
+            filtrada = []
+            for x in lista:
+                alvo = normalizar_slug(
+                    f"{x.get('titulo', '')} {x.get('orgao_ou_secao', '')} {x.get('data_referencia', '')} {x.get('categoria', '')}"
+                ).replace("-", " ")
+                if termo in alvo:
+                    filtrada.append(x)
+            lista = filtrada
+
+        lista.sort(
+            key=lambda x: (
+                str(x.get("data_referencia") or ""),
+                str(x.get("registrado_em") or ""),
+            ),
+            reverse=True,
+        )
+        return lista[:limite]
 
 
 _instancia_padrao: Optional[SupabaseService] = None

@@ -1,9 +1,11 @@
-name: Radar DOU - Coleta e Análise Diária
+name: Radar DOU - Sentinela Automática e Coleta Diária
 
 on:
   schedule:
-    - cron: "30 11 * * 1-5"
-    - cron: "0 19 * * 1-5"
+    # Janela matinal de lançamento do DOU (05:00 às 08:40 Brasília / 03:00 às 06:40 Acre): sonda a cada 20 min
+    - cron: "*/20 8-11 * * 1-5"
+    # Varreduras intradiárias para capturar Edições Extras assim que saírem
+    - cron: "15 13,16,19,22 * * 1-5"
 
   workflow_dispatch:
     inputs:
@@ -16,6 +18,11 @@ on:
         required: false
         type: boolean
         default: false
+      forcar:
+        description: "Forçar reprocessamento completo mesmo se já sincronizado"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: radar-dou-daily-worker
@@ -23,7 +30,7 @@ concurrency:
 
 jobs:
   processar-dou:
-    name: Sincronizar DOU, Concursos Abertos e Alertas Telegram
+    name: Sentinela DOU, Acervo de Links, Google Agenda Cloud e Telegram
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -42,7 +49,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Executar Pipeline Diário (DOU + Concursos Abertos)
+      - name: Executar Sentinela e Pipeline (DOU + Concursos + Google Cloud + Telegram)
         env:
           TZ: America/Rio_Branco
           APP_TIMEZONE: America/Rio_Branco
@@ -52,8 +59,17 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
         run: |
+          if [ -n "$APP_BASE_URL" ]; then
+            curl -fsS -m 15 "$APP_BASE_URL/health" >/dev/null 2>&1 || true
+          fi
           ARGS=""
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ inputs.forcar }}" != "true" ]; then
+            ARGS="$ARGS --smart-sentinel"
+          fi
           if [ -n "${{ inputs.data_alvo }}" ]; then
             ARGS="$ARGS --data ${{ inputs.data_alvo }}"
           fi

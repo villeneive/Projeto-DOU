@@ -336,12 +336,25 @@ def test_fastapi_programar_concurso_agenda_head_e_pwa(monkeypatch) -> None:
     assert pcac["data_isencao"] == "2026-12-16"
     assert len(pcac["cronograma_detalhado"]) >= 12
 
-    # 2. Verifica a seção dedicada de Concursos Previstos e Autorizados
+    # 2. Verifica rigorosamente a separação entre Concursos em Andamento (Câmara) e Previstos
+    r_and = client.get("/api/concursos?aba=em_andamento")
+    assert r_and.status_code == 200
+    itens_and = r_and.json()["itens"]
+    por_sigla_and = {c["sigla"]: c for c in itens_and}
+    assert "CMRB-AC" in por_sigla_and
+    assert por_sigla_and["CMRB-AC"]["status"] == "EM_ANDAMENTO"
+    assert por_sigla_and["CMRB-AC"]["data_prova"] == "2026-11-22"
+    assert "CÂMARA DOS DEPUTADOS" in por_sigla_and
+    assert por_sigla_and["CÂMARA DOS DEPUTADOS"]["status"] == "EM_ANDAMENTO"
+    assert por_sigla_and["CÂMARA DOS DEPUTADOS"]["data_prova"] == "2027-01-17"
+
     r_prev = client.get("/api/concursos?aba=previstos")
     assert r_prev.status_code == 200
     itens_prev = r_prev.json()["itens"]
     siglas_prev = {c["sigla"] for c in itens_prev}
-    assert {"ALEAC", "CRM-AC", "CMRB-AC", "RFB", "ANPD", "AGU"}.issubset(siglas_prev)
+    assert {"PM-AC", "ALEAC", "CRM-AC", "RFB", "ANPD", "AGU"}.issubset(siglas_prev)
+    assert "CMRB-AC" not in siglas_prev
+    assert "CÂMARA DOS DEPUTADOS" not in siglas_prev
 
     # 3. HEAD e GET no feed .ics do Google Agenda (RFC 5545 limpo e TRANSPARENT)
     assert client.head("/calendar/token-estavel-123/meus-concursos.ics").status_code == 200
@@ -388,6 +401,25 @@ def test_fastapi_programar_concurso_agenda_head_e_pwa(monkeypatch) -> None:
     assert r_pdf_dou.status_code == 302
     assert "in.gov.br" in r_pdf_dou.headers["location"]
 
+    # 6. Acervo permanente de links, Sentinela DOU e Google Cloud Calendar Status
+    r_links = client.get("/api/links")
+    assert r_links.status_code == 200
+    dados_links = r_links.json()
+    assert dados_links["total"] >= 10
+    assert any("cronograma-retificado-pc-ac" in item["url"] for item in dados_links["itens"])
+
+    r_sentinela = client.get("/api/dou/status-verificador")
+    assert r_sentinela.status_code == 200
+    assert r_sentinela.json()["total_links_acervo"] >= 10
+
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
+    r_gstatus = client.get("/api/google/status")
+    assert r_gstatus.status_code == 200
+    assert r_gstatus.json()["configured"] is False
+    assert r_gstatus.json()["connected"] is False
+    assert client.get("/auth/google/login", follow_redirects=False).status_code == 400
+
     # Download direto .ics individual e completo + PWA
     assert client.get("/api/concursos/real-pcac-2026/agenda.ics").status_code == 200
     assert client.get("/api/agenda/meus-concursos.ics").status_code == 200
@@ -395,8 +427,8 @@ def test_fastapi_programar_concurso_agenda_head_e_pwa(monkeypatch) -> None:
     assert client.get("/sw.js").status_code == 200
 
 
-def test_blindagem_antiregressao_retificacao_pcac() -> None:
-    """Garante que um card antigo 'PCAC' (prova 24/01/2027) nunca regrida 'PC-AC' já retificado (28/02/2027)."""
+def test_blindagem_antiregressao_retificacao_pcac_e_antirebaixamento() -> None:
+    """Garante que cards antigos nunca regridam retificações nem rebaixem concurso EM_ANDAMENTO para PREVISTO."""
     from services.supabase_client import SupabaseService
 
     registro_retificado = {
@@ -431,18 +463,19 @@ def test_blindagem_antiregressao_retificacao_pcac() -> None:
             return self
 
         def execute(self):
-            atualizado = {**registro_retificado, **self.ultimo_update}
+            atualizado = {**self.registro_base, **self.ultimo_update}
             return type("Resp", (), {"data": [atualizado]})()
 
     class FakeClient:
-        def __init__(self):
+        def __init__(self, registro_base):
             self.tbl = FakeTable()
+            self.tbl.registro_base = registro_base
 
         def table(self, _name):
             return self.tbl
 
     svc = SupabaseService(supabase_url="", supabase_key="")
-    svc._client = FakeClient()  # type: ignore[assignment]
+    svc._client = FakeClient(registro_retificado)  # type: ignore[assignment]
     svc.localizar_concurso_existente = lambda orgao, sigla: registro_retificado  # type: ignore[method-assign]
 
     salvo, criado, mudancas = svc.upsert_concurso_inteligente(
@@ -466,4 +499,88 @@ def test_blindagem_antiregressao_retificacao_pcac() -> None:
     assert salvo["data_fim_inscricao"] == "2027-01-14"
     assert salvo["sigla"] == "PC-AC"
     assert mudancas == []
+
+    # Caso 2: Concurso EM_ANDAMENTO (ex: CMRB-AC) jamais pode ser rebaixado para PREVISTO por manchete externa
+    registro_cmrb = {
+        "id": "uuid-cmrb",
+        "edicao_id": "ed-1",
+        "chave_unica": "cmrb-ac__camara-municipal-de-rio-branco-ac",
+        "orgao": "Câmara Municipal de Rio Branco - AC (CMRB)",
+        "sigla": "CMRB-AC",
+        "banca": "IDIB",
+        "status": "EM_ANDAMENTO",
+        "tem_vaga_acre": True,
+        "prova_no_acre": True,
+        "estados_abrangencia": ["AC"],
+        "data_prova": "2026-11-22",
+        "link_edital": "https://www.idib.org.br/Concurso.aspx?ID=349",
+        "cronograma_detalhado": [{"evento": "Provas Objetivas", "data_inicio": "2026-11-22"}],
+        "dados_completos": {"verificado_rigoroso": True},
+    }
+    svc2 = SupabaseService(supabase_url="", supabase_key="")
+    svc2._client = FakeClient(registro_cmrb)  # type: ignore[assignment]
+    svc2.localizar_concurso_existente = lambda orgao, sigla: registro_cmrb  # type: ignore[method-assign]
+
+    salvo_cmrb, criado_cmrb, mudancas_cmrb = svc2.upsert_concurso_inteligente(
+        edicao_id="ed-2",
+        dados={
+            "orgao": "Câmara Municipal de Rio Branco",
+            "sigla": "CMRB-AC",
+            "status": "PREVISTO",
+            "tipo_movimentacao": "COMISSAO_FORMADA",
+            "link_edital": "https://www.acheconcursos.com.br/concursos-acre/noticia-antiga",
+            "dados_completos": {"fonte_coleta": "PORTAL_CONCURSOS_PREVISTOS"},
+        },
+    )
+    assert criado_cmrb is False
+    assert salvo_cmrb["status"] == "EM_ANDAMENTO"
+    assert mudancas_cmrb == []
+
+
+def test_google_cloud_event_ids_e_sentinela_dou() -> None:
+    import re
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from services.demo_store import obter_panorama_dou_fallback
+    from services.dou_watcher import (
+        calcular_intervalo_sentinela_segundos,
+        extrair_links_permanentes_do_panorama,
+    )
+    from services.google_calendar_cloud import (
+        extrair_eventos_agendaveis_concurso,
+        gerar_event_id_google,
+    )
+
+    ev_id = gerar_event_id_google("real-pcac-2026", "prova-principal")
+    assert re.fullmatch(r"[a-v0-9]{5,1024}", ev_id)
+    assert ev_id == gerar_event_id_google("real-pcac-2026", "prova-principal")
+
+    eventos = extrair_eventos_agendaveis_concurso(
+        {
+            "id": "real-pcac-2026",
+            "orgao": "Polícia Civil do Acre",
+            "sigla": "PC-AC",
+            "prova_no_acre": True,
+            "data_prova": "2027-02-28",
+            "cronograma_detalhado": [
+                {"evento": "Provas Objetivas e Discursiva", "data_inicio": "2027-02-28"}
+            ],
+        }
+    )
+    assert len(eventos) >= 1
+    assert eventos[0]["dt_inicio"].isoformat() == "2027-02-28"
+    assert re.fullmatch(r"[a-v0-9]{5,1024}", eventos[0]["event_id"])
+
+    tz_br = ZoneInfo("America/Sao_Paulo")
+    # Segunda-feira 05:00 BRT -> janela crítica (300s = 5 min)
+    assert calcular_intervalo_sentinela_segundos(datetime(2026, 12, 14, 5, 0, tzinfo=tz_br)) == 300
+    # Segunda-feira 14:00 BRT -> expediente diurno (900s = 15 min)
+    assert calcular_intervalo_sentinela_segundos(datetime(2026, 12, 14, 14, 0, tzinfo=tz_br)) == 900
+    # Sábado -> fim de semana (2700s = 45 min)
+    assert calcular_intervalo_sentinela_segundos(datetime(2026, 12, 12, 10, 0, tzinfo=tz_br)) == 2700
+
+    links_pan = extrair_links_permanentes_do_panorama(obter_panorama_dou_fallback("2026-12-11"))
+    assert len(links_pan) >= 5
+
 

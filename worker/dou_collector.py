@@ -294,13 +294,14 @@ class DOUCollector:
         self,
         data_alvo: Optional[date] = None,
         client: Optional[httpx.Client] = None,
+        respeitar_data_exata: bool = False,
     ) -> list[CadernoCompletoDOU]:
         """
         Consulta `jornalList.action` na Imprensa Nacional e retorna TODOS os cadernos
-        completos publicados na data (Seção 1, Seção 2, Seção 3 e Edições Extras),
-        incluindo total de páginas, leitor completo e link assinado de download do PDF integral.
+        completos publicados na data (Seção 1, Seção 2, Seção 3 e Edições Extras).
         """
-        alvo = ultimo_dia_util(data_alvo or date.today())
+        ref = data_alvo or date.today()
+        alvo = ref if respeitar_data_exata else ultimo_dia_util(ref)
         dt_curta = alvo.strftime("%d/%m")
         ano_str = str(alvo.year)
 

@@ -505,6 +505,22 @@ class OpenConcursosCollector:
                         continue
                     urls_vistas.add(href)
 
+                    # Verifica a data real da notícia antes de aceitar como PREVISTO (descarta notícias velhas pré-edital > 30 dias)
+                    try:
+                        r_art = client.get(href)
+                        if r_art.status_code == 200:
+                            s_art = BeautifulSoup(r_art.text, "html.parser")
+                            corpo = (s_art.select_one("article") or s_art.select_one("main") or s_art).get_text(" ", strip=True)[:1800]
+                            m_dt_pub = re.search(r"\b(\d{2})/(\d{2})/(\d{4})\s+\d{2}:\d{2}\b", corpo)
+                            if m_dt_pub:
+                                dt_pub = date(int(m_dt_pub.group(3)), int(m_dt_pub.group(2)), int(m_dt_pub.group(1)))
+                                if (hoje - dt_pub).days > 30:
+                                    continue
+                            if re.search(r"\b(edital\s+publicado|saiu\s+o\s+edital|inscri[çc][õo]es\s+abertas|gabarito\s+preliminar)\b", corpo, re.IGNORECASE):
+                                continue
+                    except httpx.HTTPError:
+                        continue
+
                     item_prev = self._extrair_previsto_de_manchete(
                         manchete=manchete,
                         url_noticia=href,
