@@ -261,8 +261,16 @@ class TelegramService:
         radar_acre: list[dict[str, Any]],
         principais_nacionais: list[dict[str, Any]],
         dry_run: bool = False,
+        cadernos: Optional[list[Any]] = None,
+        atos_concursos: Optional[list[Any]] = None,
+        data_iso: Optional[str] = None,
+        app_base_url: Optional[str] = None,
     ) -> bool:
-        """Envia o boletim diário consolidado no Telegram."""
+        """Envia o boletim diário consolidado no Telegram com PDFs completos de todas as seções e páginas de concursos."""
+        base_app = (app_base_url or os.getenv("APP_BASE_URL") or "").strip().rstrip("/")
+        if base_app and ("localhost" in base_app or "127.0.0.1" in base_app):
+            base_app = ""
+
         linhas = [
             f"<b>RADAR DOU — {html.escape(data_publicacao)} ({html.escape(edicao)})</b>",
             html.escape(resumo_geral),
@@ -284,7 +292,10 @@ class TelegramService:
             for ac in radar_acre[:6]:
                 nome = html.escape(str(ac.get("sigla") or ac.get("orgao")))
                 vagas = f" ({ac['vagas_totais']} vagas)" if ac.get("vagas_totais") else ""
-                linhas.append(f"• <b>{nome}</b>{vagas} — {html.escape(str(ac.get('status', '')))}")
+                status_txt = html.escape(str(ac.get("status", "")))
+                link_ed = str(ac.get("link_edital") or "").strip()
+                rotulo = f'<a href="{html.escape(link_ed)}"><b>{nome}</b></a>' if link_ed else f"<b>{nome}</b>"
+                linhas.append(f"• {rotulo}{vagas} — {status_txt}")
         else:
             linhas.append("• Nenhum novo edital específico do AC nesta edição.")
 
@@ -293,11 +304,69 @@ class TelegramService:
             for nac in principais_nacionais[:8]:
                 nome = html.escape(str(nac.get("sigla") or nac.get("orgao")))
                 vagas = f" — {nac['vagas_totais']} vagas" if nac.get("vagas_totais") else ""
-                linhas.append(f"• <b>{nome}</b> [{html.escape(str(nac.get('status', '')))}]{vagas}")
+                status_txt = html.escape(str(nac.get("status", "")))
+                link_ed = str(nac.get("link_edital") or "").strip()
+                rotulo = f'<a href="{html.escape(link_ed)}"><b>{nome}</b></a>' if link_ed else f"<b>{nome}</b>"
+                linhas.append(f"• {rotulo} [{status_txt}]{vagas}")
         else:
             linhas.append("• Sem novos destaques.")
 
-        link_pdf = html.escape(url_pdf_completo)
-        linhas.extend(["", f'<a href="{link_pdf}">Abrir PDF Oficial do DOU (Imprensa Nacional)</a>'])
+        # 4. PDFs completos de todos os cadernos do dia (Seção 1, 2, 3 e Extras)
+        linhas.extend(["", "<b>4. Diário Oficial Completo (PDF Integral por Seção)</b>"])
+        if cadernos:
+            for cad in cadernos:
+                is_dict = isinstance(cad, dict)
+                nome_cad = str(cad.get("nome") if is_dict else getattr(cad, "nome", "Caderno DOU"))
+                cod_cad = str(cad.get("jornal_codigo") if is_dict else getattr(cad, "jornal_codigo", ""))
+                pags_cad = int((cad.get("total_paginas") if is_dict else getattr(cad, "total_paginas", 0)) or 0)
+                url_leitor = str(
+                    (cad.get("url_leitor_completo") if is_dict else getattr(cad, "url_leitor_completo", "")) or ""
+                )
+                url_pdf_direto = str(
+                    (cad.get("url_pdf_assinado_completo") if is_dict else getattr(cad, "url_pdf_assinado_completo", ""))
+                    or ""
+                )
+                if base_app and data_iso and cod_cad:
+                    link_pdf_cad = f"{base_app}/api/dou/{data_iso}/pdf/{cod_cad}"
+                else:
+                    link_pdf_cad = url_pdf_direto or url_leitor or url_pdf_completo
+
+                sufixo_pags = f" ({pags_cad} págs)" if pags_cad > 0 else ""
+                item_linha = (
+                    f'• <b>{html.escape(nome_cad)}</b>{sufixo_pags}: '
+                    f'<a href="{html.escape(link_pdf_cad)}">PDF Completo</a>'
+                )
+                if url_leitor:
+                    item_linha += f' · <a href="{html.escape(url_leitor)}">Leitor</a>'
+                linhas.append(item_linha)
+        else:
+            link_pdf = html.escape(url_pdf_completo)
+            linhas.append(f'• <a href="{link_pdf}">Abrir Edição Oficial do DOU (Imprensa Nacional)</a>')
+
+        # 5. Páginas específicas de concursos localizadas no DOU do dia
+        if atos_concursos:
+            linhas.extend(["", "<b>5. Seções/Páginas de Concursos no DOU de Hoje</b>"])
+            for ato in atos_concursos[:10]:
+                is_dict = isinstance(ato, dict)
+                secao = str((ato.get("secao") if is_dict else getattr(ato, "secao", "DO3")) or "DO3")
+                pagina = str((ato.get("pagina") if is_dict else getattr(ato, "pagina", "1")) or "1")
+                tipo_ato = str((ato.get("tipo_ato") if is_dict else getattr(ato, "tipo_ato", "Ato")) or "Ato")
+                titulo_ato = str((ato.get("titulo") if is_dict else getattr(ato, "titulo", "")) or "")
+                url_ato = str(
+                    (ato.get("url_materia") if is_dict else getattr(ato, "url_materia", ""))
+                    or (ato.get("url_pdf_pagina") if is_dict else getattr(ato, "url_pdf_pagina", ""))
+                    or ""
+                )
+                resumo_ato = titulo_ato[:95] if titulo_ato else tipo_ato
+                if url_ato:
+                    linhas.append(
+                        f'• <a href="{html.escape(url_ato)}"><b>{html.escape(secao)} · Pág. {html.escape(pagina)}</b></a> '
+                        f"— {html.escape(resumo_ato)}"
+                    )
+                else:
+                    linhas.append(f"• <b>{html.escape(secao)} · Pág. {html.escape(pagina)}</b> — {html.escape(resumo_ato)}")
+
+        if base_app:
+            linhas.extend(["", f'<a href="{html.escape(base_app)}">Abrir Painel Completo do Radar DOU</a>'])
 
         return self.enviar_mensagem("\n".join(linhas), dry_run=dry_run)

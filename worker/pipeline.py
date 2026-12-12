@@ -375,6 +375,9 @@ def executar_pipeline_diario(
             radar_acre=destaques_radar_acre,
             principais_nacionais=principais_nacionais,
             dry_run=False,
+            cadernos=cadernos_dia,
+            atos_concursos=coleta.materias_filtradas,
+            data_iso=data_efetiva.isoformat(),
         )
 
     return {
