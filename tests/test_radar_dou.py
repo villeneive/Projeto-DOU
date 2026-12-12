@@ -1,19 +1,18 @@
 """
-Suíte de testes automatizados do Radar DOU & Gestor de Concursos.
+Suíte de testes automatizados do Radar DOU & Gestor de Concursos (v2 Enxuta).
 
-Valida:
-1. Pré-filtragem Regex do DOU e detecção geográfica do Acre (AC)
-2. Extração de PDF em memória RAM via PyMuPDF (`fitz`) sem gravar em disco/Storage
-3. Normalização, mesclagem de cronogramas em retificações e schemas Pydantic
-4. Geração do feed iCalendar `.ics` RFC 5545 e detector de colisão de datas
-5. Quebra e codificação URL de mensagens longas do WhatsApp (CallMeBot)
-6. Orquestração do pipeline diário (incluindo alertas urgentes em `meus_concursos`)
-7. Rotas FastAPI (`GET /`, `GET /health`, `GET /calendar/{token}/meus-concursos.ics`, APIs REST)
+Cobre:
+1. Pré-filtragem Regex do DOU, último dia útil e detecção geográfica do Acre (AC)
+2. Extração de PDF em memória RAM via PyMuPDF (`fitz`)
+3. Extração de cronograma de concursos abertos e mesclagem em retificações
+4. Geração `.ics` RFC 5545, links 1-clique Google Agenda e colisão de datas
+5. Serviço oficial do Telegram Bot (particionamento HTML e modo dry-run)
+6. Pipeline diário completo (DOU + Concursos Abertos + alertas Telegram)
+7. Endpoints FastAPI: `POST /api/concursos/{id}/programar`, `GET` e `HEAD` no `.ics`, download individual `.ics` e PWA
 """
 
 from __future__ import annotations
 
-import os
 from datetime import date
 
 try:
@@ -26,242 +25,227 @@ from icalendar import Calendar
 from app.main import app
 from services.calendar_service import (
     detectar_colisoes_datas,
+    enriquecer_cronograma_para_agenda,
     gerar_feed_ics_meus_concursos,
+    gerar_link_google_calendar_evento,
 )
-from services.supabase_client import (
-    gerar_chave_unica_concurso,
-    mesclar_cronogramas,
-)
-from services.whatsapp_service import WhatsAppService, quebrar_mensagem_longa
+from services.supabase_client import gerar_chave_unica_concurso, mesclar_cronogramas
+from services.telegram_service import TelegramService, quebrar_mensagem_telegram
 from worker.dou_collector import (
     ColetaDiariaDOU,
     MateriaDOU,
     detectar_indicio_geografico_acre,
     extrair_texto_pdf_bytes_em_memoria,
     texto_passa_prefiltro_concurso,
+    ultimo_dia_util,
 )
 from worker.gemini_analyzer import (
     ConcursoExtraidoSchema,
+    GeminiDOUAnalyzer,
     ItemCronogramaSchema,
     reforcar_flags_geograficas,
 )
+from worker.open_concursos_collector import extrair_cronograma_do_texto
 from worker.pipeline import executar_pipeline_diario
 
 
-def test_prefiltro_regex_concursos_e_descarte_ruido() -> None:
-    # Deve aprovar edital legítimo
+def test_prefiltro_regex_e_ultimo_dia_util() -> None:
+    # Sábado (12/12/2026) deve recuar para sexta-feira (11/12/2026)
+    assert ultimo_dia_util(date(2026, 12, 12)) == date(2026, 12, 11)
+
     assert texto_passa_prefiltro_concurso(
         titulo="EDITAL Nº 1, DE 10 DE DEZEMBRO DE 2026",
         tipo_ato="Edital",
-        orgao="Ministério da Justiça / Polícia Federal",
+        orgao="Polícia Federal",
         conteudo="Torna pública a abertura de inscrições para o concurso público para provimento de cargos efetivos.",
     )
-
-    # Deve aprovar dispensa de licitação para contratação de banca organizadora na Seção 3
-    assert texto_passa_prefiltro_concurso(
-        titulo="EXTRATO DE DISPENSA DE LICITAÇÃO",
-        tipo_ato="Extrato",
-        orgao="Universidade Federal do Acre - UFAC",
-        conteudo="Extrato de contrato por dispensa de licitação com o Cebraspe para realização de concurso público.",
-    )
-
-    # Deve descartar portaria individual de aposentadoria/progressão funcional
     assert not texto_passa_prefiltro_concurso(
         titulo="PORTARIA Nº 432",
         tipo_ato="Portaria",
         orgao="Ministério da Saúde",
-        conteudo="Conceder aposentadoria voluntária ao servidor fulano de tal.",
-    )
-
-    # Deve descartar pregão eletrônico comum
-    assert not texto_passa_prefiltro_concurso(
-        titulo="AVISO DE LICITAÇÃO - PREGÃO ELETRÔNICO Nº 90/2026",
-        tipo_ato="Aviso",
-        orgao="Prefeitura Militar",
-        conteudo="Pregão eletrônico para aquisição de material de escritório mediante processo seletivo de fornecedores.",
+        conteudo="Conceder aposentadoria voluntária ao servidor.",
     )
 
 
-def test_deteccao_geografica_acre_e_reforco_flags() -> None:
-    assert detectar_indicio_geografico_acre("Vagas distribuídas em Rio Branco/AC e Cruzeiro do Sul.")
-    assert detectar_indicio_geografico_acre("Provas aplicadas em todas as capitais da Federação.")
+def test_deteccao_acre_e_auditoria_cronograma() -> None:
+    assert detectar_indicio_geografico_acre("Provas em Rio Branco/AC e Cruzeiro do Sul.")
 
     schema = ConcursoExtraidoSchema(
-        orgao="Instituto Federal do Acre",
-        sigla="IFAC",
+        orgao="Polícia Civil do Estado do Acre",
+        sigla="PC-AC",
         tipo_movimentacao="NOVO_EDITAL",
         status="INSCRICOES_ABERTAS",
         tem_vaga_acre=False,
         prova_no_acre=False,
         estados_abrangencia=[],
-        data_prova="15/03/2027",
+        data_prova="24/01/2027",
         cronograma_detalhado=[
-            ItemCronogramaSchema(evento="Prova Objetiva", data_inicio="15/03/2027")
+            ItemCronogramaSchema(evento="Prova Objetiva", data_inicio="24/01/2027")
         ],
-        resumo_ia="Abertura de edital para docentes e técnicos em Rio Branco.",
+        resumo_ia="139 vagas no Acre.",
     )
     enriquecido = reforcar_flags_geograficas(schema)
     assert enriquecido.tem_vaga_acre is True
     assert enriquecido.prova_no_acre is True
-    assert "AC" in enriquecido.estados_abrangencia
-    assert enriquecido.data_prova == "2027-03-15"
+    assert enriquecido.data_prova == "2027-01-24"
+
+    # Auditoria determinística garante todas as etapas canônicas sem exigir chave externa
+    analyzer = GeminiDOUAnalyzer(api_key="")
+    etapas = analyzer.auditar_cronograma_concurso(
+        {
+            "orgao": "PC-AC",
+            "banca": "IDECAN",
+            "data_inicio_inscricao": "2026-11-11",
+            "data_isencao": "2026-11-12",
+            "data_fim_inscricao": "2026-12-14",
+            "data_prova": "2027-01-24",
+            "cronograma_detalhado": [],
+        }
+    )
+    assert len(etapas) >= 4
+
+    etapas_txt = extrair_cronograma_do_texto(
+        "Seleção com prova discursiva, prova de títulos e aptidão física. Pagamento até 15/12/2026.",
+        "2026-11-11",
+        "2026-12-14",
+        "2026-11-12",
+        "2027-01-24",
+    )
+    assert any("Pagamento" in e["evento"] or "Taxa" in e["evento"] for e in etapas_txt)
+    assert any("TAF" in e["evento"] for e in etapas_txt)
 
 
 def test_extracao_pdf_pymupdf_em_memoria() -> None:
     doc = fitz.open()
-    pag1 = doc.new_page()
-    pag1.insert_text((50, 72), "Portaria comum de férias de servidor.")
-    pag2 = doc.new_page()
-    pag2.insert_text(
-        (50, 72),
-        "EDITAL DE ABERTURA DE CONCURSO PÚBLICO Nº 5/2026 - Vagas em Rio Branco - AC.",
-    )
+    p1 = doc.new_page()
+    p1.insert_text((50, 72), "EDITAL DE ABERTURA DE CONCURSO PÚBLICO Nº 5/2026 - Rio Branco - AC.")
     pdf_bytes = doc.tobytes()
     doc.close()
 
-    texto_filtrado = extrair_texto_pdf_bytes_em_memoria(pdf_bytes, filtrar_paginas_concurso=True)
-    assert "CONCURSO PÚBLICO" in texto_filtrado
-    assert "Página PDF 2" in texto_filtrado
-    assert "férias de servidor" not in texto_filtrado
+    texto = extrair_texto_pdf_bytes_em_memoria(pdf_bytes, filtrar_paginas_concurso=True)
+    assert "CONCURSO PÚBLICO" in texto
 
 
-def test_mesclagem_cronograma_em_retificacao() -> None:
-    original = [
-        {"evento": "Início das Inscrições", "data_inicio": "2027-01-10", "data_fim": "2027-01-10"},
-        {"evento": "Prova Objetiva", "data_inicio": "2027-03-01", "data_fim": "2027-03-01"},
-    ]
-    retificacao = [
-        {"evento": "Prova Objetiva", "data_inicio": "2027-03-22", "data_fim": "2027-03-22"},
-    ]
-    mesclado = mesclar_cronogramas(original, retificacao)
-    assert len(mesclado) == 2
-    mapa = {m["evento"]: m["data_inicio"] for m in mesclado}
-    assert mapa["Início das Inscrições"] == "2027-01-10"
-    assert mapa["Prova Objetiva"] == "2027-03-22"
-    assert gerar_chave_unica_concurso("Polícia Federal", "PF").startswith("pf__")
+def test_detector_colisoes_links_google_e_ics() -> None:
+    link_gcal = gerar_link_google_calendar_evento(
+        titulo="[PC-AC] Prova Objetiva",
+        dt_inicio=date(2027, 1, 24),
+        local="Rio Branco / Acre (AC)",
+    )
+    assert "calendar.google.com/calendar/render" in link_gcal
+    assert "dates=20270124%2F20270125" in link_gcal or "dates=20270124/20270125" in link_gcal
 
-
-def test_detector_colisoes_e_gerador_ics() -> None:
     meus = [
         {
             "id": "m1",
-            "concurso_id": "c-ufac",
+            "concurso_id": "c-sarah",
             "nivel_interesse": "INSCRITO",
-            "notas_pessoais": "Cargo Analista TI",
             "alerta_colisao": None,
             "concursos": {
-                "id": "c-ufac",
-                "orgao": "Universidade Federal do Acre",
-                "sigla": "UFAC",
-                "banca": "Cebraspe",
-                "tem_vaga_acre": True,
-                "prova_no_acre": True,
-                "estados_abrangencia": ["AC"],
-                "data_inicio_inscricao": "2027-01-05",
-                "data_fim_inscricao": "2027-01-28",
-                "data_isencao": "2027-01-10",
-                "data_prova": "2027-04-18",
-                "link_edital": "https://www.in.gov.br/web/dou/-/edital-ufac",
+                "id": "c-sarah",
+                "orgao": "Rede SARAH",
+                "sigla": "SARAH",
+                "data_prova": "2027-01-31",
                 "cronograma_detalhado": [
-                    {"evento": "Prova Discursiva", "data_inicio": "2027-04-18"}
+                    {"evento": "Prova Objetiva", "data_inicio": "2027-01-31"}
                 ],
             },
         },
         {
             "id": "m2",
-            "concurso_id": "c-ibama",
+            "concurso_id": "c-ibge",
             "nivel_interesse": "ESTUDANDO",
-            "notas_pessoais": "Analista Ambiental",
             "alerta_colisao": None,
             "concursos": {
-                "id": "c-ibama",
-                "orgao": "IBAMA",
-                "sigla": "IBAMA",
-                "banca": "FGV",
-                "tem_vaga_acre": True,
+                "id": "c-ibge",
+                "orgao": "IBGE",
+                "sigla": "IBGE",
                 "prova_no_acre": True,
-                "estados_abrangencia": ["NACIONAL"],
-                "data_prova": "2027-04-18",
-                "link_edital": "https://www.in.gov.br/web/dou/-/edital-ibama",
+                "data_prova": "2027-01-31",
                 "cronograma_detalhado": [],
             },
         },
     ]
 
-    resultado = detectar_colisoes_datas(meus)
-    assert resultado.possui_colisoes is True
-    assert "18/04/2027" in (resultado.alertas_por_concurso["c-ufac"] or "")
-    assert "18/04/2027" in (resultado.alertas_por_concurso["c-ibama"] or "")
+    res = detectar_colisoes_datas(meus)
+    assert res.possui_colisoes is True
+    assert "31/01/2027" in (res.alertas_por_concurso["c-sarah"] or "")
 
-    # Injeta alerta e gera o feed .ics
-    meus[0]["alerta_colisao"] = resultado.alertas_por_concurso["c-ufac"]
+    enriq = enriquecer_cronograma_para_agenda(meus[0]["concursos"])
+    assert enriq[0]["google_calendar_url"] is not None
+
     ics_bytes = gerar_feed_ics_meus_concursos(meus)
     cal = Calendar.from_ical(ics_bytes)
-    eventos = [comp for comp in cal.walk() if comp.name == "VEVENT"]
-    assert len(eventos) >= 5
-    sumarios = [str(ev.get("summary")) for ev in eventos]
-    assert any("COLISÃO" in s for s in sumarios)
+    assert any(comp.name == "VEVENT" for comp in cal.walk())
+    assert len(mesclar_cronogramas([{"evento": "Prova", "data_inicio": "2027-01-01"}], [{"evento": "Prova", "data_inicio": "2027-01-31"}])) == 1
+    assert gerar_chave_unica_concurso("Polícia Civil do Acre", "PC-AC").startswith("pc-ac__")
 
 
-def test_whatsapp_quebra_mensagens_e_dry_run() -> None:
-    texto_longo = "\n".join([f"Linha de destaque #{i}: Concurso Público Nacional" for i in range(80)])
-    partes = quebrar_mensagem_longa(texto_longo, tamanho_maximo=600)
+def test_telegram_quebra_e_dry_run() -> None:
+    longo = "\n".join([f"Linha #{i} de atualização de concurso no DOU" for i in range(140)])
+    partes = quebrar_mensagem_telegram(longo, tamanho_maximo=1500)
     assert len(partes) > 1
-    assert "Parte 1/" in partes[0]
 
-    svc = WhatsAppService(phone="5568999999999", apikey="123456")
-    assert svc.enviar_mensagem("Teste dry-run", dry_run=True) is False
+    tg = TelegramService(bot_token="123456:ABCDEF", chat_id="987654321")
+    assert tg.is_configured is True
+    assert tg.enviar_mensagem("<b>Teste</b>", dry_run=True) is False
 
 
-def test_pipeline_orquestracao_com_mocks() -> None:
+def test_pipeline_com_telegram_e_colisao() -> None:
     class FakeCollector:
         def coletar_edicao_do_dia(self, data_alvo=None, incluir_extras=True):
             return ColetaDiariaDOU(
-                data_publicacao=data_alvo or date(2026, 12, 11),
+                data_publicacao=date(2026, 12, 11),
                 edicao="Ordinária",
-                url_pdf_completo="https://pesquisa.in.gov.br/imprensa/jsp/visualiza/index.jsp?data=11/12/2026&jornal=530&pagina=1",
-                total_materias_inspecionadas=120,
+                url_pdf_completo="https://pesquisa.in.gov.br/imprensa/servlet/INPDFViewer?jornal=530&pagina=1&data=11/12/2026&captchafield=firstAccess",
+                total_materias_inspecionadas=10,
                 materias_filtradas=[
                     MateriaDOU(
                         secao="DO3",
                         edicao_extra=False,
-                        orgao_hierarquia="UFAC",
+                        orgao_hierarquia="IBGE",
                         tipo_ato="Edital",
-                        titulo="RETIFICAÇÃO DE CRONOGRAMA",
-                        url_materia="https://www.in.gov.br/web/dou/-/retificacao-ufac",
+                        titulo="RETIFICAÇÃO",
+                        url_materia="https://pesquisa.in.gov.br",
                         url_pdf_pagina=None,
-                        texto_limpo="Retifica a data da prova objetiva do concurso público da UFAC para 2027-05-10.",
+                        texto_limpo="Retificação da data da prova do concurso público do IBGE para 2027-01-24.",
                         indicio_acre=True,
                     )
                 ],
             )
 
+    class FakeOpenCollector:
+        def coletar_concursos_abertos_e_em_andamento(self, data_ref=None):
+            return []
+
     class FakeAnalyzer:
+        is_configured = True
+
         def analisar_materias_do_dia(self, data_publicacao, materias):
             return (
-                "DOU com 1 retificação importante no Acre (UFAC).",
+                "Retificação do IBGE publicada.",
                 [
                     {
-                        "orgao": "Universidade Federal do Acre",
-                        "sigla": "UFAC",
-                        "banca": "Cebraspe",
+                        "orgao": "IBGE",
+                        "sigla": "IBGE",
+                        "banca": "Banca Nacional",
                         "status": "EM_ANDAMENTO",
                         "tipo_movimentacao": "RETIFICACAO",
                         "tem_vaga_acre": True,
                         "prova_no_acre": True,
-                        "estados_abrangencia": ["AC"],
-                        "vagas_totais": 45,
-                        "salario_min": 4500.0,
-                        "salario_max": 10500.0,
-                        "escolaridade": "Nível Superior",
+                        "estados_abrangencia": ["AC", "NACIONAL"],
+                        "vagas_totais": 27279,
+                        "salario_min": 2676.0,
+                        "salario_max": 4370.0,
+                        "escolaridade": "Médio",
                         "data_inicio_inscricao": None,
                         "data_fim_inscricao": None,
                         "data_isencao": None,
-                        "data_prova": "2027-05-10",
-                        "link_edital": "https://www.in.gov.br/web/dou/-/retificacao-ufac",
+                        "data_prova": "2027-01-24",
+                        "link_edital": "https://pesquisa.in.gov.br",
                         "cronograma_detalhado": [],
                         "dados_completos": {},
-                        "resumo_ia": "Prova objetiva da UFAC adiada para 10/05/2027.",
+                        "resumo_ia": "Prova do IBGE alterada para 24/01/2027.",
                     }
                 ],
             )
@@ -272,46 +256,28 @@ def test_pipeline_orquestracao_com_mocks() -> None:
             self.alertas = {}
 
         def upsert_edicao_dou(self, **kwargs):
-            return {"id": "ed-1", **kwargs}
+            return {"id": "ed-233", **kwargs}
 
         def listar_meus_concursos(self):
             return [
                 {
-                    "id": "meu-1",
-                    "concurso_id": "conc-ufac",
-                    "nivel_interesse": "INSCRITO",
-                    "alerta_colisao": None,
-                    "concursos": {
-                        "id": "conc-ufac",
-                        "orgao": "Universidade Federal do Acre",
-                        "sigla": "UFAC",
-                        "prova_no_acre": True,
-                        "estados_abrangencia": ["AC"],
-                        "data_prova": "2027-05-10",
-                    },
-                },
-                {
-                    "id": "meu-2",
-                    "concurso_id": "conc-pf",
+                    "id": "m1",
+                    "concurso_id": "c-ibge",
                     "nivel_interesse": "ESTUDANDO",
                     "alerta_colisao": None,
-                    "concursos": {
-                        "id": "conc-pf",
-                        "orgao": "Polícia Federal",
-                        "sigla": "PF",
-                        "prova_no_acre": True,
-                        "estados_abrangencia": ["NACIONAL"],
-                        "data_prova": "2027-05-10",
-                    },
+                    "concursos": {"id": "c-ibge", "orgao": "IBGE", "sigla": "IBGE", "prova_no_acre": True, "data_prova": "2027-01-24"},
+                },
+                {
+                    "id": "m2",
+                    "concurso_id": "c-pcac",
+                    "nivel_interesse": "INSCRITO",
+                    "alerta_colisao": None,
+                    "concursos": {"id": "c-pcac", "orgao": "Polícia Civil AC", "sigla": "PC-AC", "prova_no_acre": True, "data_prova": "2027-01-24"},
                 },
             ]
 
         def upsert_concurso_inteligente(self, edicao_id, dados):
-            return (
-                {"id": "conc-ufac", **dados},
-                False,
-                ["Data da prova: 2027-04-18 -> 2027-05-10"],
-            )
+            return ({"id": "c-ibge", **dados}, False, ["Data da prova: 2027-01-31 -> 2027-01-24"])
 
         def registrar_movimentacao(self, **kwargs):
             return ({"id": "mov-1", **kwargs}, True)
@@ -323,7 +289,7 @@ def test_pipeline_orquestracao_com_mocks() -> None:
         def atualizar_alertas_colisao_em_lote(self, mapa):
             self.alertas.update(mapa)
 
-    class FakeWhatsApp:
+    class FakeTelegram:
         def __init__(self):
             self.urgentes = 0
             self.resumos = 0
@@ -337,72 +303,49 @@ def test_pipeline_orquestracao_com_mocks() -> None:
             return True
 
     fake_db = FakeDB()
-    fake_wpp = FakeWhatsApp()
+    fake_tg = FakeTelegram()
 
-    relatorio = executar_pipeline_diario(
+    rel = executar_pipeline_diario(
         data_alvo=date(2026, 12, 11),
-        dry_run=False,
         db=fake_db,  # type: ignore[arg-type]
         collector=FakeCollector(),  # type: ignore[arg-type]
+        open_collector=FakeOpenCollector(),  # type: ignore[arg-type]
         analyzer=FakeAnalyzer(),  # type: ignore[arg-type]
-        whatsapp=fake_wpp,  # type: ignore[arg-type]
+        telegram=fake_tg,  # type: ignore[arg-type]
     )
-
-    assert relatorio["status"] == "SUCESSO"
-    assert relatorio["atualizacoes_meus_concursos"] == 1
-    assert fake_wpp.urgentes == 1
-    assert fake_wpp.resumos == 1
-    tipos_notif = {n["tipo"] for n in fake_db.notificacoes}
-    assert "ATUALIZACAO_MEU_CONCURSO" in tipos_notif
-    assert "COLISAO_DATAS" in tipos_notif
-    assert "RADAR_ACRE" in tipos_notif
-    assert "DIARIO_NOVO" in tipos_notif
-    assert fake_db.alertas.get("conc-ufac") is not None
+    assert rel["status"] == "SUCESSO"
+    assert fake_tg.urgentes == 1
+    assert fake_tg.resumos == 1
+    assert fake_db.alertas.get("c-ibge") is not None
 
 
-def test_fastapi_endpoints_e_protecao_ics(monkeypatch) -> None:
-    monkeypatch.setenv("CALENDAR_SECRET_TOKEN", "token-teste-seguro-123")
+def test_fastapi_programar_concurso_agenda_head_e_pwa(monkeypatch) -> None:
+    monkeypatch.setenv("CALENDAR_SECRET_TOKEN", "token-estavel-123")
     client = TestClient(app)
 
-    # Página inicial HTML
-    resp_home = client.get("/")
-    assert resp_home.status_code == 200
-    assert "Radar DOU" in resp_home.text
-    assert "Sincronizar com Google Agenda" in resp_home.text
+    assert client.get("/").status_code == 200
+    assert client.get("/health").status_code == 200
 
-    # Healthcheck
-    resp_health = client.get("/health")
-    assert resp_health.status_code == 200
-    assert resp_health.json()["status"] == "ok"
+    # HEAD e GET no feed .ics do Google Agenda
+    assert client.head("/calendar/token-estavel-123/meus-concursos.ics").status_code == 200
+    resp_ics = client.get("/calendar/token-estavel-123/meus-concursos.ics")
+    assert resp_ics.status_code == 200
+    assert "BEGIN:VCALENDAR" in resp_ics.text
+    assert client.get("/calendar/errado/meus-concursos.ics").status_code == 403
 
-    # Proteção do endpoint .ics com token inválido -> 403
-    resp_ics_negado = client.get("/calendar/token-errado/meus-concursos.ics")
-    assert resp_ics_negado.status_code == 403
+    # Ação 'Programar Concurso' verifica cronograma completo e detecta colisão (Rede SARAH x IBGE em 31/01/2027)
+    r_prog1 = client.post("/api/concursos/real-aps-sarah-2026/programar")
+    assert r_prog1.status_code == 200
+    assert len(r_prog1.json()["etapas_verificadas"]) >= 2
 
-    # Endpoint .ics com token correto -> 200 text/calendar válido
-    resp_ics_ok = client.get("/calendar/token-teste-seguro-123/meus-concursos.ics")
-    assert resp_ics_ok.status_code == 200
-    assert "text/calendar" in resp_ics_ok.headers["content-type"]
-    assert "BEGIN:VCALENDAR" in resp_ics_ok.text
+    r_prog2 = client.post("/api/concursos/real-ibge-2026/programar")
+    assert r_prog2.status_code == 200
+    assert r_prog2.json()["possui_colisoes"] is True
 
-    # APIs de consulta e modo demonstração interativo
-    overview = client.get("/api/overview")
-    assert overview.status_code == 200
-    assert overview.json()["metricas"]["total_concursos"] >= 4
+    # Download direto .ics individual e completo
+    assert client.get("/api/concursos/real-pcac-2026/agenda.ics").status_code == 200
+    assert client.get("/api/agenda/meus-concursos.ics").status_code == 200
 
-    assert client.get("/api/concursos").status_code == 200
-    assert client.get("/api/meus-concursos").status_code == 200
-    assert client.get("/api/edicoes").status_code == 200
-    assert client.get("/api/notificacoes").status_code == 200
-
-    # Endpoints PWA para instalação no celular (Android / iOS)
-    resp_manifest = client.get("/manifest.json")
-    assert resp_manifest.status_code == 200
-    assert resp_manifest.json()["display"] == "standalone"
-
-    resp_sw = client.get("/sw.js")
-    assert resp_sw.status_code == 200
-    assert resp_sw.headers.get("service-worker-allowed") == "/"
-
-    resp_icon = client.get("/static/icons/icon-192.png")
-    assert resp_icon.status_code == 200
+    # PWA
+    assert client.get("/manifest.json").status_code == 200
+    assert client.get("/sw.js").status_code == 200

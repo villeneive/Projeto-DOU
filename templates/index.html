@@ -2,2015 +2,1112 @@
 
 {% block body %}
 <div
-    x-data="radarDouApp({
+    x-data="radarApp({
         supabaseConfigured: {{ 'true' if supabase_configured else 'false' }},
-        initialIcsUrl: '{{ ics_url }}',
-        fallbackPdfUrl: '{{ url_pdf_hoje_fallback }}',
-        dataHojeBr: '{{ data_hoje_br }}'
+        telegramConfigured: {{ 'true' if telegram_configured else 'false' }},
+        initialIcsUrl: '{{ ics_url }}'
     })"
-    x-init="inicializar()"
-    class="min-h-screen flex flex-col pb-20 md:pb-0"
+    x-init="init()"
+    class="min-h-screen flex flex-col pb-20 md:pb-10"
 >
-    <!-- =================================================================== -->
-    <!-- CABEÇALHO PRINCIPAL & BARRA DE NAVEGAÇÃO DESKTOP                    -->
-    <!-- =================================================================== -->
-    <header class="sticky top-0 z-30 bg-civic-900 text-white border-b border-slate-800 shadow-sm safe-top">
-        <div class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-4">
-                <!-- Marca Institucional -->
-                <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                    <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                    </div>
-                    <div class="truncate">
-                        <h1 class="text-sm sm:text-lg font-bold tracking-tight text-white truncate">
-                            Radar DOU <span class="hidden xs:inline sm:inline">&amp; Concursos</span>
-                        </h1>
-                        <p class="text-[11px] text-slate-400 hidden sm:block">
-                            Imprensa Nacional • Radar Acre &amp; Nacional
-                        </p>
-                    </div>
-                </div>
+    <!-- CABEÇALHO ENXUTO -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 safe-top">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-6 min-w-0">
+                <a href="/" class="flex items-center gap-2.5 shrink-0 text-slate-900 font-bold tracking-tight text-base">
+                    <svg class="w-5 h-5 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Radar DOU</span>
+                </a>
 
-                <!-- Ações Rápidas Direita: Baixar App + Google Agenda + Sininho -->
-                <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-                    <!-- Botão Baixar para Celular (PWA) -->
+                <!-- Navegação Desktop: Apenas 3 seções claras -->
+                <nav class="hidden md:flex items-center gap-1" aria-label="Navegação principal">
                     <button
-                        id="btn-instalar-pwa"
                         type="button"
-                        x-show="!appInstaladoStandalone"
-                        @click="acionarInstalacaoCelular()"
-                        class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition"
-                        title="Baixar aplicativo na tela inicial do celular"
+                        @click="aba = 'concursos'"
+                        class="px-3 py-1.5 rounded-lg text-sm font-semibold transition"
+                        :class="aba === 'concursos' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'"
                     >
-                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                        </svg>
-                        <span>Baixar App</span>
+                        Concursos
                     </button>
-
-                    <!-- Botão Google Agenda (.ics) -->
                     <button
-                        id="btn-header-sync-ics"
                         type="button"
-                        @click="modalIcsAberto = true"
-                        class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition"
-                        title="Sincronizar Meus Concursos com Google Agenda"
+                        @click="aba = 'agenda'"
+                        class="px-3 py-1.5 rounded-lg text-sm font-semibold transition inline-flex items-center gap-1.5"
+                        :class="aba === 'agenda' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'"
                     >
-                        <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                        </svg>
-                        <span class="hidden lg:inline">Google Agenda</span>
+                        <span>Minha Agenda</span>
+                        <span
+                            class="px-1.5 py-0.5 rounded text-xs tabular-nums"
+                            :class="possuiColisoes ? 'bg-red-600 text-white font-bold' : (aba === 'agenda' ? 'bg-slate-700 text-slate-100' : 'bg-slate-200 text-slate-700')"
+                            x-text="meusItens.length"
+                        >0</span>
                     </button>
+                    <button
+                        type="button"
+                        @click="aba = 'dou'"
+                        class="px-3 py-1.5 rounded-lg text-sm font-semibold transition"
+                        :class="aba === 'dou' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'"
+                    >
+                        Diário Oficial
+                    </button>
+                </nav>
+            </div>
 
-                    <!-- Sininho de Notificações Internas -->
-                    <div class="relative" @click.outside="painelNotificacoesAberto = false">
-                        <button
-                            id="btn-notificacoes"
-                            type="button"
-                            @click="alternarPainelNotificacoes()"
-                            class="relative p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            aria-label="Notificações do sistema"
-                        >
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                            </svg>
-                            <span
-                                x-cloak
-                                x-show="notificacoesNaoLidas > 0"
-                                x-text="notificacoesNaoLidas > 9 ? '9+' : notificacoesNaoLidas"
-                                class="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center tabular-nums shadow"
-                            ></span>
-                        </button>
+            <!-- Ações de Topo -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button
+                    type="button"
+                    x-show="!appStandalone"
+                    @click="instalarApp()"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 border border-slate-200 transition"
+                >
+                    <svg class="w-4 h-4 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 12l-3.5-3.5M12 16l3.5-3.5M5 20h14"/>
+                    </svg>
+                    <span class="hidden sm:inline">Baixar App</span>
+                </button>
 
-                        <!-- Dropdown de Notificações (Responsivo para Mobile e Desktop) -->
-                        <div
+                <button
+                    type="button"
+                    @click="modalTelegram = true"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition"
+                    :class="telegramConfigured ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-700 hover:bg-slate-100'"
+                    title="Alertas no Telegram"
+                >
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 5L2 12.5l7 1M21 5l-2.5 15L9 13.5M21 5L9 13.5m0 0V19l3.2-3.2"/>
+                    </svg>
+                    <span class="hidden sm:inline">Telegram</span>
+                </button>
+
+                <!-- Notificações -->
+                <div class="relative" @click.outside="painelNotif = false">
+                    <button
+                        type="button"
+                        @click="painelNotif = !painelNotif"
+                        class="relative p-2 rounded-lg text-slate-700 hover:bg-slate-100 border border-slate-200 transition"
+                        aria-label="Notificações"
+                    >
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 00-4-5.7V5a2 2 0 10-4 0v.3C7.7 6.2 6 8.4 6 11v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+                        </svg>
+                        <span
                             x-cloak
-                            x-show="painelNotificacoesAberto"
-                            x-transition.origin.top.right
-                            class="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 top-16 sm:top-auto sm:mt-2 sm:w-96 bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50"
-                        >
-                            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                                <div>
-                                    <h2 class="text-sm font-bold text-slate-900">Notificações do Sistema</h2>
-                                    <p class="text-xs text-slate-500" x-text="notificacoesNaoLidas + ' não lida(s)'"></p>
+                            x-show="naoLidas > 0"
+                            x-text="naoLidas"
+                            class="absolute -top-1 -right-1 min-w-[1.1rem] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums"
+                        ></span>
+                    </button>
+
+                    <div
+                        x-cloak
+                        x-show="painelNotif"
+                        class="fixed sm:absolute inset-x-4 sm:inset-x-auto sm:right-0 top-16 sm:top-auto sm:mt-2 sm:w-80 bg-white rounded-xl border border-slate-200 shadow-[0_12px_32px_rgba(15,23,42,0.12)] overflow-hidden z-50"
+                    >
+                        <div class="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-900">Notificações</span>
+                            <button
+                                x-show="naoLidas > 0"
+                                type="button"
+                                @click="lerTodasNotificacoes()"
+                                class="text-xs font-semibold text-emerald-700 hover:underline"
+                            >
+                                Marcar lidas
+                            </button>
+                        </div>
+                        <div class="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                            <template x-if="notificacoes.length === 0">
+                                <p class="p-5 text-center text-xs text-slate-500">Nenhum alerta recente.</p>
+                            </template>
+                            <template x-for="n in notificacoes" :key="n.id">
+                                <div class="p-3.5 text-xs space-y-1" :class="!n.lida ? 'bg-emerald-50/40' : ''">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <p class="font-semibold text-slate-900" x-text="n.titulo"></p>
+                                        <button
+                                            x-show="!n.lida"
+                                            type="button"
+                                            @click="lerNotificacao(n.id)"
+                                            class="text-[11px] font-medium text-slate-500 hover:text-slate-900 shrink-0"
+                                        >
+                                            Lida
+                                        </button>
+                                    </div>
+                                    <p class="text-slate-600 leading-relaxed" x-text="n.mensagem"></p>
                                 </div>
-                                <button
-                                    x-show="notificacoesNaoLidas > 0"
-                                    type="button"
-                                    @click="marcarTodasNotificacoesLidas()"
-                                    class="text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
-                                >
-                                    Marcar todas como lidas
-                                </button>
-                            </div>
-
-                            <div class="max-h-[65vh] sm:max-h-96 overflow-y-auto thin-scroll divide-y divide-slate-100">
-                                <template x-if="notificacoes.length === 0">
-                                    <div class="p-6 text-center text-sm text-slate-500">
-                                        Nenhuma notificação registrada até o momento.
-                                    </div>
-                                </template>
-
-                                <template x-for="notif in notificacoes" :key="notif.id">
-                                    <div
-                                        class="p-3.5 transition hover:bg-slate-50"
-                                        :class="!notif.lida ? 'bg-emerald-50/40' : 'bg-white'"
-                                    >
-                                        <div class="flex items-start justify-between gap-2">
-                                            <span
-                                                class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider"
-                                                :class="classeBadgeNotificacao(notif.tipo)"
-                                                x-text="rotuloTipoNotificacao(notif.tipo)"
-                                            ></span>
-                                            <span class="text-[11px] font-mono text-slate-400" x-text="formatarDataHoraCurta(notif.criado_em)"></span>
-                                        </div>
-                                        <p class="mt-1.5 text-xs font-bold text-slate-900" x-text="notif.titulo"></p>
-                                        <p class="mt-1 text-xs text-slate-600 leading-relaxed" x-text="notif.mensagem"></p>
-                                        <div class="mt-2 flex items-center justify-between">
-                                            <template x-if="notif.link_referencia">
-                                                <a
-                                                    :href="notif.link_referencia"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    class="text-xs font-semibold text-civic-600 hover:underline"
-                                                >
-                                                    Abrir publicação &rarr;
-                                                </a>
-                                            </template>
-                                            <span x-show="!notif.link_referencia"></span>
-                                            <button
-                                                x-show="!notif.lida"
-                                                type="button"
-                                                @click="marcarNotificacaoLida(notif.id)"
-                                                class="text-xs font-semibold text-slate-600 hover:text-slate-900 py-1 px-2 rounded bg-slate-100"
-                                            >
-                                                Marcar lida
-                                            </button>
-                                        </div>
-                                    </div>
-                                </template>
-                            </div>
+                            </template>
                         </div>
                     </div>
                 </div>
             </div>
-
-            <!-- Barra de Abas Principais (Visível em Tablets/Desktop >= md) -->
-            <nav class="hidden md:flex items-center gap-1 overflow-x-auto thin-scroll -mb-px pt-1" aria-label="Seções principais">
-                <button
-                    id="nav-tab-hoje"
-                    type="button"
-                    @click="selecionarAba('hoje')"
-                    class="px-3.5 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition"
-                    :class="abaAtiva === 'hoje' ? 'border-emerald-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
-                >
-                    Hoje no DOU
-                </button>
-
-                <button
-                    id="nav-tab-radar-acre"
-                    type="button"
-                    @click="selecionarAba('radar_acre')"
-                    class="px-3.5 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition inline-flex items-center gap-1.5"
-                    :class="abaAtiva === 'radar_acre' ? 'border-emerald-400 text-emerald-300' : 'border-transparent text-slate-400 hover:text-slate-200'"
-                >
-                    <span>Radar Acre</span>
-                    <span class="px-1.5 py-0.5 text-[11px] font-mono rounded-full bg-emerald-500/20 text-emerald-300 tabular-nums" x-text="metricas.radar_acre">0</span>
-                </button>
-
-                <button
-                    id="nav-tab-meus-concursos"
-                    type="button"
-                    @click="selecionarAba('meus_concursos')"
-                    class="px-3.5 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition inline-flex items-center gap-1.5"
-                    :class="abaAtiva === 'meus_concursos' ? 'border-emerald-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
-                >
-                    <span>Meus Concursos</span>
-                    <span
-                        class="px-1.5 py-0.5 text-[11px] font-mono rounded-full tabular-nums"
-                        :class="metricas.colisoes_ativas > 0 ? 'bg-red-500 text-white font-bold' : 'bg-slate-800 text-slate-300'"
-                        x-text="metricas.meus_concursos"
-                    >0</span>
-                </button>
-
-                <button
-                    id="nav-tab-em-andamento"
-                    type="button"
-                    @click="selecionarAba('em_andamento')"
-                    class="px-3.5 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition inline-flex items-center gap-1.5"
-                    :class="abaAtiva === 'em_andamento' ? 'border-emerald-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
-                >
-                    <span>Inscrições &amp; Em Andamento</span>
-                    <span class="px-1.5 py-0.5 text-[11px] font-mono rounded-full bg-slate-800 text-slate-300 tabular-nums" x-text="metricas.inscricoes_abertas">0</span>
-                </button>
-
-                <button
-                    id="nav-tab-previstos"
-                    type="button"
-                    @click="selecionarAba('previstos')"
-                    class="px-3.5 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition inline-flex items-center gap-1.5"
-                    :class="abaAtiva === 'previstos' ? 'border-emerald-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
-                >
-                    <span>Previstos &amp; Autorizados</span>
-                    <span class="px-1.5 py-0.5 text-[11px] font-mono rounded-full bg-slate-800 text-slate-300 tabular-nums" x-text="metricas.previstos_autorizados">0</span>
-                </button>
-
-                <button
-                    id="nav-tab-historico-busca"
-                    type="button"
-                    @click="selecionarAba('historico_busca')"
-                    class="px-3.5 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition"
-                    :class="abaAtiva === 'historico_busca' ? 'border-emerald-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'"
-                >
-                    Histórico DOU &amp; Busca
-                </button>
-            </nav>
         </div>
     </header>
 
-    <!-- =================================================================== -->
-    <!-- FAIXA DE MODO DEMONSTRAÇÃO (QUANDO SUPABASE AINDA NÃO CONFIGURADO)  -->
-    <!-- =================================================================== -->
-    <div x-cloak x-show="!supabaseConfigured && !ocultarAvisoDemo" class="bg-amber-50 border-b border-amber-200">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2 text-amber-900 text-xs">
-                <span class="px-2 py-0.5 rounded bg-amber-200/80 text-amber-950 font-bold uppercase text-[10px] shrink-0">Modo Demo</span>
-                <span>
-                    Exibindo dados interativos de demonstração. Configure <code class="font-mono bg-amber-100 px-1 rounded">SUPABASE_URL</code> e <code class="font-mono bg-amber-100 px-1 rounded">GEMINI_API_KEY</code> para dados reais do DOU.
-                </span>
-            </div>
-            <button type="button" @click="ocultarAvisoDemo = true" class="text-amber-700 hover:text-amber-950 text-xs font-bold shrink-0 px-1">✕</button>
-        </div>
-    </div>
-
-    <!-- =================================================================== -->
-    <!-- CONTEÚDO PRINCIPAL                                                  -->
-    <!-- =================================================================== -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-8">
+    <!-- ÁREA PRINCIPAL -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-6">
 
         <!-- =============================================================== -->
-        <!-- ABA 1: DASHBOARD / HOJE NO DOU                                  -->
+        <!-- VISÃO 1: CONCURSOS (BUSCA INSTANTÂNEA 0ms + CRONOGRAMA + IA)    -->
         <!-- =============================================================== -->
-        <section x-show="abaAtiva === 'hoje'" class="space-y-5 sm:space-y-6">
-            <!-- Card Resumo Executivo do Dia + Download PDF Oficial -->
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6">
-                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 sm:pb-5 border-b border-slate-100">
-                    <div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-civic-50 text-civic-700 border border-civic-100">
-                                Diário Oficial da União
-                            </span>
-                            <span
-                                class="text-xs font-mono font-medium text-slate-500"
-                                x-text="ultimaEdicao ? ('Edição ' + ultimaEdicao.edicao + ' • ' + formatarDataBr(ultimaEdicao.data_publicacao)) : ('Referência: ' + dataHojeBr)"
-                            ></span>
-                        </div>
-                        <h2 class="mt-2 text-lg sm:text-2xl font-bold text-slate-900 tracking-tight">
-                            Resumo Inteligente do DOU
-                        </h2>
-                    </div>
-
-                    <a
-                        id="btn-download-pdf-dou"
-                        :href="ultimaEdicao ? ultimaEdicao.url_pdf_completo : fallbackPdfUrl"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-civic-900 hover:bg-slate-800 text-white shadow-sm transition"
-                    >
-                        <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                        <span>Abrir PDF Oficial do DOU (in.gov.br)</span>
-                    </a>
-                </div>
-
-                <div class="mt-4">
-                    <p
-                        class="text-sm sm:text-base text-slate-700 leading-relaxed"
-                        x-text="ultimaEdicao ? ultimaEdicao.resumo_geral_dia : 'Nenhuma edição processada no banco ainda. Execute o worker diário ou aguarde o agendamento do GitHub Actions.'"
-                    ></p>
-                </div>
-            </div>
-
-            <!-- Contadores KPI (2x2 no celular, 4 colunas no desktop) -->
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <button
-                    type="button"
-                    @click="selecionarAba('historico_busca')"
-                    class="text-left bg-white hover:border-slate-300 rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm transition"
-                >
-                    <p class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-500">Mapeados</p>
-                    <p class="mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums" x-text="metricas.total_concursos">0</p>
-                    <p class="mt-1 text-[11px] sm:text-xs text-slate-500 truncate">Concursos no Radar</p>
-                </button>
-
-                <button
-                    type="button"
-                    @click="selecionarAba('radar_acre')"
-                    class="text-left bg-white hover:border-emerald-300 rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm transition group"
-                >
-                    <div class="flex items-center justify-between">
-                        <p class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-emerald-700">Radar Acre</p>
-                        <span class="text-xs font-semibold text-emerald-600">&rarr;</span>
-                    </div>
-                    <p class="mt-1.5 text-2xl sm:text-3xl font-extrabold text-emerald-700 tabular-nums" x-text="metricas.radar_acre">0</p>
-                    <p class="mt-1 text-[11px] sm:text-xs text-slate-500 truncate">Vagas ou provas AC</p>
-                </button>
-
-                <button
-                    type="button"
-                    @click="selecionarAba('em_andamento')"
-                    class="text-left bg-white hover:border-civic-600/40 rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm transition group"
-                >
-                    <div class="flex items-center justify-between">
-                        <p class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-slate-500">Abertos</p>
-                        <span class="text-xs font-semibold text-civic-600">&rarr;</span>
-                    </div>
-                    <p class="mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums" x-text="metricas.inscricoes_abertas">0</p>
-                    <p class="mt-1 text-[11px] sm:text-xs text-slate-500 truncate">Editais em andamento</p>
-                </button>
-
-                <button
-                    type="button"
-                    @click="selecionarAba('meus_concursos')"
-                    class="text-left rounded-xl border p-4 sm:p-5 shadow-sm transition group"
-                    :class="metricas.colisoes_ativas > 0 ? 'bg-red-50 border-red-200 hover:border-red-300' : 'bg-white border-slate-200 hover:border-slate-300'"
-                >
-                    <div class="flex items-center justify-between">
-                        <p
-                            class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider"
-                            :class="metricas.colisoes_ativas > 0 ? 'text-red-700' : 'text-slate-500'"
-                        >
-                            Meus Estudos
-                        </p>
-                        <span class="text-xs font-semibold text-slate-500">&rarr;</span>
-                    </div>
-                    <p
-                        class="mt-1.5 text-2xl sm:text-3xl font-extrabold tabular-nums"
-                        :class="metricas.colisoes_ativas > 0 ? 'text-red-700' : 'text-slate-900'"
-                        x-text="metricas.meus_concursos"
-                    >0</p>
-                    <p
-                        class="mt-1 text-[11px] sm:text-xs font-medium truncate"
-                        :class="metricas.colisoes_ativas > 0 ? 'text-red-700' : 'text-slate-500'"
-                        x-text="metricas.colisoes_ativas > 0 ? (metricas.colisoes_ativas + ' colisão(ões)!') : 'Sem conflitos'"
-                    ></p>
-                </button>
-            </div>
-
-            <!-- Grade Principal Dashboard -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
-                <!-- Coluna Esquerda (2/3): Últimas Movimentações do DOU -->
-                <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div class="px-4 sm:px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
-                        <div>
-                            <h3 class="text-sm sm:text-base font-bold text-slate-900">Últimas Movimentações no DOU</h3>
-                            <p class="text-xs text-slate-500">Editais, retificações, comissões e autorizações</p>
-                        </div>
-                        <button
-                            type="button"
-                            @click="selecionarAba('historico_busca')"
-                            class="text-xs font-semibold text-civic-600 hover:underline shrink-0"
-                        >
-                            Ver todos &rarr;
-                        </button>
-                    </div>
-
-                    <div class="divide-y divide-slate-100">
-                        <template x-if="movimentacoesRecentes.length === 0">
-                            <div class="p-8 text-center text-sm text-slate-500">
-                                Nenhuma movimentação registrada ainda.
-                            </div>
-                        </template>
-
-                        <template x-for="mov in movimentacoesRecentes" :key="mov.id">
-                            <article class="p-4 sm:p-5 hover:bg-slate-50/80 transition">
-                                <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        <span
-                                            class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide"
-                                            :class="classeBadgeMovimentacao(mov.tipo)"
-                                            x-text="rotuloMovimentacao(mov.tipo)"
-                                        ></span>
-                                        <template x-if="mov.concursos && (mov.concursos.tem_vaga_acre || mov.concursos.prova_no_acre)">
-                                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                                                Radar Acre
-                                            </span>
-                                        </template>
-                                    </div>
-                                    <span class="text-xs font-mono text-slate-400" x-text="formatarDataBr(mov.data_movimentacao)"></span>
-                                </div>
-
-                                <h4 class="mt-2 text-sm sm:text-base font-bold text-slate-900">
-                                    <button
-                                        type="button"
-                                        @click="mov.concursos && abrirDetalhesConcurso(mov.concursos.id)"
-                                        class="text-left hover:text-civic-600 transition"
-                                        x-text="mov.concursos ? ((mov.concursos.sigla ? mov.concursos.sigla + ' — ' : '') + mov.concursos.orgao) : 'Concurso Público'"
-                                    ></button>
-                                </h4>
-
-                                <p class="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed" x-text="mov.resumo_ia"></p>
-                            </article>
-                        </template>
-                    </div>
-                </div>
-
-                <!-- Coluna Direita (1/3): Destaques Radar Acre -->
-                <aside class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-                    <div class="px-4 sm:px-5 py-4 bg-emerald-950 text-white flex items-center justify-between">
-                        <div>
-                            <h3 class="text-sm sm:text-base font-bold">Radar Acre (AC)</h3>
-                            <p class="text-xs text-emerald-200/80">Vagas ou provas em Rio Branco/AC</p>
-                        </div>
-                        <button
-                            type="button"
-                            @click="selecionarAba('radar_acre')"
-                            class="text-xs font-semibold text-emerald-300 hover:underline"
-                        >
-                            Abrir filtro &rarr;
-                        </button>
-                    </div>
-
-                    <div class="divide-y divide-slate-100 flex-1">
-                        <template x-if="destaquesAcre.length === 0">
-                            <div class="p-8 text-center text-sm text-slate-500">
-                                Nenhum concurso com vaga ou prova no Acre registrado até o momento.
-                            </div>
-                        </template>
-
-                        <template x-for="conc in destaquesAcre" :key="conc.id">
-                            <div class="p-4 hover:bg-emerald-50/40 transition">
-                                <div class="flex items-center justify-between gap-2">
-                                    <span
-                                        class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase"
-                                        :class="classeBadgeStatus(conc.status)"
-                                        x-text="rotuloStatus(conc.status)"
-                                    ></span>
-                                    <div class="flex items-center gap-1">
-                                        <span x-show="conc.tem_vaga_acre" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">Vaga AC</span>
-                                        <span x-show="conc.prova_no_acre" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-100 text-teal-800">Prova AC</span>
-                                    </div>
-                                </div>
-
-                                <button
-                                    type="button"
-                                    @click="abrirDetalhesConcurso(conc.id)"
-                                    class="mt-2 block text-left text-sm font-bold text-slate-900 hover:text-emerald-700 transition"
-                                    x-text="(conc.sigla ? conc.sigla + ' — ' : '') + conc.orgao"
-                                ></button>
-
-                                <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 font-mono">
-                                    <span x-show="conc.vagas_totais" x-text="conc.vagas_totais + ' vagas'"></span>
-                                    <span x-show="conc.data_prova" x-text="'Prova: ' + formatarDataBr(conc.data_prova)"></span>
-                                </div>
-                            </div>
-                        </template>
-                    </div>
-                </aside>
-            </div>
-        </section>
-
-        <!-- =============================================================== -->
-        <!-- ABA 2, 4 e 5: LISTAGENS (RADAR ACRE, EM ANDAMENTO, PREVISTOS)   -->
-        <!-- =============================================================== -->
-        <section
-            x-cloak
-            x-show="['radar_acre', 'em_andamento', 'previstos'].includes(abaAtiva)"
-            class="space-y-4 sm:space-y-5"
-        >
-            <!-- Alternador Mobile entre Abertos e Previstos -->
-            <div
-                x-show="['em_andamento', 'previstos'].includes(abaAtiva)"
-                class="md:hidden grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-xl"
-            >
-                <button
-                    type="button"
-                    @click="selecionarAba('em_andamento')"
-                    class="py-2 px-3 rounded-lg text-xs font-bold transition"
-                    :class="abaAtiva === 'em_andamento' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'"
-                >
-                    Abertos (<span x-text="metricas.inscricoes_abertas">0</span>)
-                </button>
-                <button
-                    type="button"
-                    @click="selecionarAba('previstos')"
-                    class="py-2 px-3 rounded-lg text-xs font-bold transition"
-                    :class="abaAtiva === 'previstos' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'"
-                >
-                    Previstos (<span x-text="metricas.previstos_autorizados">0</span>)
-                </button>
-            </div>
-
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+        <section x-show="aba === 'concursos'" class="space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
-                    <h2 class="text-lg sm:text-xl font-bold text-slate-900" x-text="tituloAbaListagem()"></h2>
-                    <p class="text-xs sm:text-sm text-slate-500 mt-0.5" x-text="subtituloAbaListagem()"></p>
-                </div>
-
-                <!-- Filtro rápido local na aba -->
-                <div class="w-full sm:w-72">
-                    <input
-                        type="search"
-                        x-model="filtroRapidoAba"
-                        @input.debounce.300ms="carregarConcursosDaAba()"
-                        placeholder="Filtrar órgão, sigla ou banca..."
-                        class="w-full px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-civic-600 focus:border-civic-600"
-                    >
-                </div>
-            </div>
-
-            <!-- Estado Carregando -->
-            <div x-show="carregandoLista" class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
-                Carregando concursos...
-            </div>
-
-            <!-- Estado Vazio -->
-            <div
-                x-show="!carregandoLista && listaConcursos.length === 0"
-                class="bg-white rounded-2xl border border-slate-200 p-10 sm:p-12 text-center"
-            >
-                <p class="text-base font-semibold text-slate-800">Nenhum concurso encontrado para este recorte.</p>
-                <p class="mt-1 text-xs sm:text-sm text-slate-500">Tente remover o termo de filtro ou aguarde a próxima coleta do DOU.</p>
-            </div>
-
-            <!-- Grade de Cards de Concursos -->
-            <div x-show="!carregandoLista && listaConcursos.length > 0" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <template x-for="conc in listaConcursos" :key="conc.id">
-                    <article class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-slate-300 transition p-4 sm:p-5 flex flex-col justify-between">
-                        <div>
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <span
-                                    class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wide"
-                                    :class="classeBadgeStatus(conc.status)"
-                                    x-text="rotuloStatus(conc.status)"
-                                ></span>
-
-                                <div class="flex flex-wrap items-center gap-1.5">
-                                    <span x-show="conc.tem_vaga_acre" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-100 text-emerald-800">
-                                        Vagas AC
-                                    </span>
-                                    <span x-show="conc.prova_no_acre" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-100 text-teal-800">
-                                        Prova AC
-                                    </span>
-                                </div>
-                            </div>
-
-                            <h3 class="mt-2.5 text-base sm:text-lg font-bold text-slate-900 leading-snug">
-                                <button
-                                    type="button"
-                                    @click="abrirDetalhesConcurso(conc.id)"
-                                    class="text-left hover:text-civic-600 transition"
-                                    x-text="(conc.sigla ? conc.sigla + ' — ' : '') + conc.orgao"
-                                ></button>
-                            </h3>
-
-                            <!-- Metadados Principais -->
-                            <dl class="mt-3 grid grid-cols-2 gap-2 text-xs">
-                                <div class="bg-slate-50 rounded-lg p-2.5">
-                                    <dt class="text-slate-500">Banca</dt>
-                                    <dd class="font-semibold text-slate-800 mt-0.5 truncate" x-text="conc.banca || 'A definir'"></dd>
-                                </div>
-                                <div class="bg-slate-50 rounded-lg p-2.5">
-                                    <dt class="text-slate-500">Vagas / Salário</dt>
-                                    <dd class="font-semibold text-slate-800 mt-0.5 font-mono truncate" x-text="resumoVagasSalario(conc)"></dd>
-                                </div>
-                                <div class="bg-slate-50 rounded-lg p-2.5">
-                                    <dt class="text-slate-500">Fim Inscrição</dt>
-                                    <dd class="font-semibold text-slate-800 mt-0.5 font-mono" x-text="formatarDataBr(conc.data_fim_inscricao) || '—'"></dd>
-                                </div>
-                                <div class="bg-slate-50 rounded-lg p-2.5">
-                                    <dt class="text-slate-500">Data da Prova</dt>
-                                    <dd class="font-semibold text-slate-900 mt-0.5 font-mono" x-text="formatarDataBr(conc.data_prova) || 'A definir'"></dd>
-                                </div>
-                            </dl>
-
-                            <!-- Abrangência UF -->
-                            <div x-show="conc.estados_abrangencia && conc.estados_abrangencia.length > 0" class="mt-3 flex flex-wrap gap-1">
-                                <template x-for="uf in (conc.estados_abrangencia || []).slice(0, 10)" :key="uf">
-                                    <span
-                                        class="px-1.5 py-0.5 rounded text-[11px] font-mono font-medium"
-                                        :class="uf === 'AC' ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-100 text-slate-600'"
-                                        x-text="uf"
-                                    ></span>
-                                </template>
-                            </div>
-                        </div>
-
-                        <!-- Rodapé de Ações do Card (Alvos de toque >= 40px no mobile) -->
-                        <div class="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
-                            <button
-                                type="button"
-                                @click="abrirDetalhesConcurso(conc.id)"
-                                class="py-2 text-xs sm:text-sm font-semibold text-civic-600 hover:text-civic-800"
-                            >
-                                Ver Cronograma
-                            </button>
-
-                            <template x-if="!conc.em_meus_concursos">
-                                <button
-                                    type="button"
-                                    @click="adicionarAosMeusConcursos(conc.id, 'ESTUDANDO')"
-                                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-sm"
-                                >
-                                    <span>+ Meus Concursos</span>
-                                </button>
-                            </template>
-
-                            <template x-if="conc.em_meus_concursos">
-                                <span class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                    ✓ <span x-text="conc.meu_nivel_interesse"></span>
-                                </span>
-                            </template>
-                        </div>
-                    </article>
-                </template>
-            </div>
-        </section>
-
-        <!-- =============================================================== -->
-        <!-- ABA 3: MEUS CONCURSOS (GESTÃO DE ESTUDOS + AGENDA + COLISÕES)   -->
-        <!-- =============================================================== -->
-        <section x-cloak x-show="abaAtiva === 'meus_concursos'" class="space-y-5 sm:space-y-6">
-            <!-- Cabeçalho de Gestão + Botão Sincronizar Google Agenda -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div>
-                    <h2 class="text-lg sm:text-xl font-bold text-slate-900">Meus Concursos &amp; Gestão de Estudos</h2>
-                    <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                        Cronograma pessoal, histórico de retificações e detector automático de conflitos de provas.
+                    <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Concursos Abertos e Monitorados</h1>
+                    <p class="text-sm text-slate-600 mt-0.5">
+                        Pesquise instantaneamente, consulte o cronograma completo e programe todas as datas na sua agenda.
                     </p>
                 </div>
-
                 <button
-                    id="btn-sincronizar-google-agenda"
                     type="button"
-                    @click="modalIcsAberto = true"
-                    class="w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition"
+                    @click="sincronizarAgora()"
+                    :disabled="sincronizando"
+                    class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-200/70 border border-slate-300 transition disabled:opacity-50"
                 >
-                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    <svg class="w-3.5 h-3.5" :class="sincronizando ? 'animate-spin' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.6m14.8 2A8 8 0 004.6 9m0 0H9m11 11v-5h-.6m0 0a8 8 0 01-14.8-2M19.4 15H15"/>
                     </svg>
-                    <span>Sincronizar com Google Agenda</span>
+                    <span x-text="sincronizando ? 'Atualizando...' : 'Atualizar dados'"></span>
                 </button>
             </div>
 
-            <!-- BANNER VERMELHO DE ALERTA DE COLISÃO DE DATAS -->
-            <div
-                x-cloak
-                x-show="dadosMeusConcursos.possui_colisoes"
-                class="bg-red-50 border-2 border-red-300 rounded-2xl p-4 sm:p-5 text-red-950 shadow-sm"
-                role="alert"
-            >
-                <div class="flex items-start gap-3">
-                    <div class="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 mt-0.5">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                        </svg>
-                    </div>
-                    <div class="flex-1 min-w-0">
-                        <h3 class="text-sm sm:text-base font-extrabold text-red-900">
-                            Colisão de Datas de Prova Detectada!
-                        </h3>
-                        <p class="text-xs sm:text-sm text-red-800 mt-0.5">
-                            Há sobreposição de datas ou conflito de deslocamento entre seus concursos monitorados:
-                        </p>
-                        <ul class="mt-2.5 space-y-1.5 text-xs sm:text-sm font-semibold text-red-900">
-                            <template x-for="(conf, idx) in dadosMeusConcursos.conflitos" :key="idx">
-                                <li class="flex items-start gap-2">
-                                    <span class="font-mono text-red-600">•</span>
-                                    <span x-text="conf.descricao"></span>
-                                </li>
-                            </template>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Estado Vazio Meus Concursos -->
-            <div
-                x-show="dadosMeusConcursos.itens.length === 0"
-                class="bg-white rounded-2xl border border-slate-200 p-10 sm:p-12 text-center"
-            >
-                <h3 class="text-base font-bold text-slate-900">Sua carteira de estudos ainda está vazia</h3>
-                <p class="mt-1 text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-                    Adicione concursos nas abas <strong>Radar Acre</strong> ou <strong>Editais</strong> para ativar alertas no WhatsApp, detector de colisões e sincronização `.ics` com o Google Agenda.
-                </p>
-            </div>
-
-            <!-- Lista Detalhada de Meus Concursos -->
-            <div class="space-y-5">
-                <template x-for="item in dadosMeusConcursos.itens" :key="item.id">
-                    <article
-                        class="bg-white rounded-2xl border shadow-sm overflow-hidden transition"
-                        :class="item.alerta_colisao ? 'border-red-300 ring-1 ring-red-200' : 'border-slate-200'"
+            <!-- Barra de Pesquisa Instantânea (100% em memória, zero travamento ou perda de foco) -->
+            <div class="space-y-3">
+                <div class="relative">
+                    <svg class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.2-5.2m1.7-4.3a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
+                    </svg>
+                    <input
+                        id="input-busca-rapida"
+                        type="text"
+                        autocomplete="off"
+                        spellcheck="false"
+                        x-model="busca"
+                        placeholder="Filtrar por órgão, sigla, cargo, banca ou estado (ex: PC-AC, Saúde, TI)..."
+                        class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700"
                     >
-                        <div
-                            x-show="item.alerta_colisao"
-                            class="px-4 sm:px-5 py-2.5 bg-red-600 text-white text-xs font-bold flex items-start sm:items-center gap-2"
-                        >
-                            <span>⚠️</span>
-                            <span x-text="item.alerta_colisao"></span>
-                        </div>
-
-                        <div class="p-4 sm:p-6 space-y-5">
-                            <!-- Cabeçalho do Concurso Monitorado -->
-                            <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 sm:gap-4">
-                                <div>
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span
-                                            class="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase"
-                                            :class="classeBadgeStatus(item.concursos?.status)"
-                                            x-text="rotuloStatus(item.concursos?.status)"
-                                        ></span>
-                                        <span x-show="item.concursos?.tem_vaga_acre" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-100 text-emerald-800">Vagas AC</span>
-                                        <span x-show="item.concursos?.prova_no_acre" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-100 text-teal-800">Prova AC</span>
-                                        <span class="text-xs text-slate-500" x-text="'Banca: ' + (item.concursos?.banca || 'A definir')"></span>
-                                    </div>
-
-                                    <h3 class="mt-2 text-base sm:text-xl font-bold text-slate-900">
-                                        <button
-                                            type="button"
-                                            @click="abrirDetalhesConcurso(item.concurso_id)"
-                                            class="text-left hover:text-civic-600 transition"
-                                            x-text="(item.concursos?.sigla ? item.concursos.sigla + ' — ' : '') + (item.concursos?.orgao || 'Concurso')"
-                                        ></button>
-                                    </h3>
-                                </div>
-
-                                <!-- Controles de Nível de Interesse & Remoção -->
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <label class="sr-only" :for="'nivel-' + item.id">Nível de interesse</label>
-                                    <select
-                                        :id="'nivel-' + item.id"
-                                        :value="item.nivel_interesse"
-                                        @change="atualizarNivelInteresse(item.concurso_id, $event.target.value)"
-                                        class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                                    >
-                                        <option value="ESTUDANDO">📚 ESTUDANDO</option>
-                                        <option value="INSCRITO">✅ INSCRITO</option>
-                                        <option value="ACOMPANHANDO">👀 ACOMPANHANDO</option>
-                                    </select>
-
-                                    <a
-                                        x-show="item.concursos?.link_edital"
-                                        :href="item.concursos?.link_edital"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                    >
-                                        Edital &nearr;
-                                    </a>
-
-                                    <button
-                                        type="button"
-                                        @click="removerDeMeusConcursos(item.concurso_id)"
-                                        class="px-3 py-2 rounded-xl border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50 transition"
-                                    >
-                                        Remover
-                                    </button>
-                                </div>
-                            </div>
-
-                            <!-- Linha do Tempo dos Marcos Principais -->
-                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                                <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-3">
-                                    <p class="text-[11px] font-semibold uppercase text-slate-500">Início Inscrição</p>
-                                    <p class="mt-1 text-xs sm:text-sm font-mono font-bold text-slate-900" x-text="formatarDataBr(item.concursos?.data_inicio_inscricao) || '—'"></p>
-                                </div>
-                                <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-3">
-                                    <p class="text-[11px] font-semibold uppercase text-slate-500">Isenção Taxa</p>
-                                    <p class="mt-1 text-xs sm:text-sm font-mono font-bold text-slate-900" x-text="formatarDataBr(item.concursos?.data_isencao) || '—'"></p>
-                                </div>
-                                <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-3">
-                                    <p class="text-[11px] font-semibold uppercase text-slate-500">Fim Inscrição</p>
-                                    <p class="mt-1 text-xs sm:text-sm font-mono font-bold text-slate-900" x-text="formatarDataBr(item.concursos?.data_fim_inscricao) || '—'"></p>
-                                </div>
-                                <div
-                                    class="rounded-xl border p-3"
-                                    :class="item.alerta_colisao ? 'bg-red-50 border-red-300' : 'bg-emerald-50/60 border-emerald-200'"
-                                >
-                                    <p class="text-[11px] font-semibold uppercase" :class="item.alerta_colisao ? 'text-red-700' : 'text-emerald-800'">Data da Prova</p>
-                                    <p class="mt-1 text-xs sm:text-sm font-mono font-extrabold" :class="item.alerta_colisao ? 'text-red-800' : 'text-emerald-900'" x-text="formatarDataBr(item.concursos?.data_prova) || 'A definir'"></p>
-                                </div>
-                            </div>
-
-                            <!-- Cronograma Detalhado + Histórico de Retificações -->
-                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                <div class="rounded-xl border border-slate-200 p-4">
-                                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">
-                                        Linha do Tempo do Cronograma
-                                    </h4>
-                                    <template x-if="!item.concursos?.cronograma_detalhado || item.concursos.cronograma_detalhado.length === 0">
-                                        <p class="mt-2 text-xs text-slate-500">Aguardando publicação de cronograma detalhado.</p>
-                                    </template>
-                                    <ol class="mt-3 space-y-2 border-l-2 border-emerald-200 ml-1.5 pl-3.5">
-                                        <template x-for="(etapa, eIdx) in (item.concursos?.cronograma_detalhado || [])" :key="eIdx">
-                                            <li class="relative">
-                                                <span class="absolute -left-[1.15rem] top-1.5 w-2 h-2 rounded-full bg-emerald-600"></span>
-                                                <div class="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-                                                    <span class="font-semibold text-slate-800" x-text="etapa.evento"></span>
-                                                    <span class="font-mono text-slate-500" x-text="formatarIntervaloDatas(etapa.data_inicio, etapa.data_fim)"></span>
-                                                </div>
-                                            </li>
-                                        </template>
-                                    </ol>
-                                </div>
-
-                                <div class="rounded-xl border border-slate-200 p-4">
-                                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">
-                                        Histórico de Retificações &amp; Atos no DOU
-                                    </h4>
-                                    <template x-if="!item.movimentacoes || item.movimentacoes.length === 0">
-                                        <p class="mt-2 text-xs text-slate-500">Nenhuma movimentação registrada.</p>
-                                    </template>
-                                    <div class="mt-3 space-y-2.5 max-h-44 overflow-y-auto thin-scroll pr-1">
-                                        <template x-for="mov in (item.movimentacoes || [])" :key="mov.id">
-                                            <div class="text-xs bg-slate-50 rounded-lg p-2.5 border border-slate-100">
-                                                <div class="flex items-center justify-between gap-2">
-                                                    <span
-                                                        class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase"
-                                                        :class="classeBadgeMovimentacao(mov.tipo)"
-                                                        x-text="rotuloMovimentacao(mov.tipo)"
-                                                    ></span>
-                                                    <span class="font-mono text-slate-400" x-text="formatarDataBr(mov.data_movimentacao)"></span>
-                                                </div>
-                                                <p class="mt-1 text-slate-600 leading-relaxed" x-text="mov.resumo_ia"></p>
-                                            </div>
-                                        </template>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Notas Pessoais de Estudo -->
-                            <div>
-                                <label :for="'notas-' + item.id" class="block text-xs font-bold text-slate-600 mb-1.5">
-                                    Notas Pessoais de Estudo
-                                </label>
-                                <div class="flex flex-col sm:flex-row gap-2">
-                                    <input
-                                        :id="'notas-' + item.id"
-                                        type="text"
-                                        x-model="item.notas_pessoais"
-                                        placeholder="Ex: Cargo Analista TI - Foco em Direito Administrativo..."
-                                        class="flex-1 px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-civic-600"
-                                    >
-                                    <button
-                                        type="button"
-                                        @click="salvarNotasPessoais(item.concurso_id, item.notas_pessoais)"
-                                        class="px-4 py-2.5 sm:py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition shrink-0"
-                                    >
-                                        Salvar Nota
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </article>
-                </template>
-            </div>
-        </section>
-
-        <!-- =============================================================== -->
-        <!-- ABA 6: HISTÓRICO DE DIÁRIOS & BUSCA AVANÇADA                    -->
-        <!-- =============================================================== -->
-        <section x-cloak x-show="abaAtiva === 'historico_busca'" class="space-y-6 sm:space-y-8">
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
-                <div class="flex items-center justify-between gap-2">
-                    <div>
-                        <h2 class="text-lg sm:text-xl font-bold text-slate-900">Busca Avançada</h2>
-                        <p class="text-xs sm:text-sm text-slate-500">Filtre por órgão, UF, banca, escolaridade e status.</p>
-                    </div>
                     <button
+                        x-cloak
+                        x-show="busca.length > 0"
                         type="button"
-                        @click="limparFiltrosBusca()"
-                        class="text-xs font-semibold text-slate-500 hover:text-slate-900 shrink-0"
+                        @click="busca = ''; document.getElementById('input-busca-rapida').focus()"
+                        class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500 hover:text-slate-900 px-1"
+                        aria-label="Limpar busca"
                     >
                         Limpar
                     </button>
                 </div>
 
-                <form @submit.prevent="executarBuscaAvancada()" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-                    <div class="sm:col-span-2">
-                        <label for="input-busca-concursos" class="block text-xs font-semibold text-slate-600 mb-1">Termo ou Órgão</label>
-                        <input
-                            id="input-busca-concursos"
-                            type="search"
-                            x-model="filtrosBusca.q"
-                            placeholder="Ex: Polícia Federal, UFAC, IBAMA..."
-                            class="w-full px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-civic-600"
-                        >
-                    </div>
+                <!-- Filtros Diretos em Pílula (Hick's Law: apenas os 4 recortes essenciais) -->
+                <div class="flex items-center gap-2 overflow-x-auto pb-1">
+                    <button
+                        type="button"
+                        @click="filtroRecorte = 'todos'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroRecorte === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                    >
+                        Todos (<span class="tabular-nums" x-text="todosConcursos.length">0</span>)
+                    </button>
+                    <button
+                        type="button"
+                        @click="filtroRecorte = 'abertos'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroRecorte === 'abertos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                    >
+                        Abertos &amp; Em Andamento
+                    </button>
+                    <button
+                        type="button"
+                        @click="filtroRecorte = 'acre'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroRecorte === 'acre' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'"
+                    >
+                        Vagas ou Prova no Acre (AC)
+                    </button>
+                    <button
+                        type="button"
+                        @click="filtroRecorte = 'previstos'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroRecorte === 'previstos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                    >
+                        Autorizados &amp; Previstos
+                    </button>
+                </div>
+            </div>
 
-                    <div>
-                        <label for="select-filtro-uf" class="block text-xs font-semibold text-slate-600 mb-1">Estado (UF)</label>
-                        <select
-                            id="select-filtro-uf"
-                            x-model="filtrosBusca.uf"
-                            class="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-civic-600"
-                        >
-                            <option value="">Todos</option>
-                            {% for uf in ufs_brasil %}
-                            <option value="{{ uf }}">{{ uf }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
+            <!-- Lista Limpa de Concursos (Sem cartões aninhados) -->
+            <div x-show="carregandoInicial" class="py-12 text-center text-sm text-slate-600">
+                Carregando concursos atualizados...
+            </div>
 
-                    <div>
-                        <label for="input-filtro-banca" class="block text-xs font-semibold text-slate-600 mb-1">Banca</label>
-                        <input
-                            id="input-filtro-banca"
-                            type="text"
-                            x-model="filtrosBusca.banca"
-                            placeholder="Cebraspe, FGV..."
-                            class="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-civic-600"
-                        >
-                    </div>
+            <div
+                x-cloak
+                x-show="!carregandoInicial && concursosVisiveis.length === 0"
+                class="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2"
+            >
+                <p class="text-sm font-semibold text-slate-900">Nenhum concurso corresponde ao filtro atual.</p>
+                <button
+                    type="button"
+                    @click="busca = ''; filtroRecorte = 'todos'"
+                    class="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                    Mostrar todos os concursos
+                </button>
+            </div>
 
-                    <div>
-                        <label for="select-filtro-escolaridade" class="block text-xs font-semibold text-slate-600 mb-1">Escolaridade</label>
-                        <select
-                            id="select-filtro-escolaridade"
-                            x-model="filtrosBusca.escolaridade"
-                            class="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-civic-600"
-                        >
-                            <option value="">Todas</option>
-                            <option value="Superior">Nível Superior</option>
-                            <option value="Médio">Nível Médio</option>
-                            <option value="Técnico">Nível Técnico</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label for="select-filtro-status" class="block text-xs font-semibold text-slate-600 mb-1">Status</label>
-                        <div class="flex gap-2">
-                            <select
-                                id="select-filtro-status"
-                                x-model="filtrosBusca.status"
-                                class="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-civic-600"
-                            >
-                                <option value="">Todos</option>
-                                <option value="INSCRICOES_ABERTAS">Inscrições Abertas</option>
-                                <option value="EM_ANDAMENTO">Em Andamento</option>
-                                <option value="AUTORIZADO">Autorizado</option>
-                                <option value="PREVISTO">Previsto</option>
-                                <option value="ENCERRADO">Encerrado</option>
-                            </select>
-                            <button
-                                id="btn-executar-busca"
-                                type="submit"
-                                class="px-4 py-2.5 sm:py-2 rounded-xl bg-civic-900 hover:bg-slate-800 text-white text-sm font-semibold transition shrink-0"
-                            >
-                                Buscar
-                            </button>
-                        </div>
-                    </div>
-                </form>
-
-                <!-- Resultados da Busca Avançada -->
-                <div class="pt-2">
-                    <p class="text-xs font-semibold text-slate-500 mb-3" x-text="resultadosBusca.length + ' resultado(s) encontrado(s)'"></p>
-
-                    <!-- Visão Mobile em Cartões (< md) -->
-                    <div x-show="resultadosBusca.length > 0" class="md:hidden space-y-2.5">
-                        <template x-for="conc in resultadosBusca" :key="'mob-' + conc.id">
-                            <div
-                                @click="abrirDetalhesConcurso(conc.id)"
-                                class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 active:bg-slate-100 transition cursor-pointer"
-                            >
-                                <div class="flex items-center justify-between gap-2">
+            <div x-show="!carregandoInicial && concursosVisiveis.length > 0" class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                <template x-for="c in concursosVisiveis" :key="c.id">
+                    <article class="p-4 sm:p-5 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                            <div class="space-y-1 min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h2 class="text-base font-bold text-slate-900" x-text="(c.sigla ? c.sigla + ' — ' : '') + c.orgao"></h2>
                                     <span
-                                        class="px-2 py-0.5 rounded text-[10px] font-bold uppercase"
-                                        :class="classeBadgeStatus(conc.status)"
-                                        x-text="rotuloStatus(conc.status)"
+                                        class="px-2 py-0.5 rounded text-[11px] font-semibold"
+                                        :class="classeStatus(c.status)"
+                                        x-text="rotuloStatus(c.status)"
                                     ></span>
-                                    <span x-show="conc.tem_vaga_acre || conc.prova_no_acre" class="text-[11px] font-bold text-emerald-700">Radar Acre</span>
+                                    <span
+                                        x-show="c.tem_vaga_acre || c.prova_no_acre"
+                                        class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-900"
+                                    >
+                                        Acre (AC)
+                                    </span>
                                 </div>
-                                <p class="mt-1.5 text-sm font-bold text-slate-900" x-text="(conc.sigla ? conc.sigla + ' — ' : '') + conc.orgao"></p>
-                                <div class="mt-1.5 flex items-center justify-between text-xs text-slate-500 font-mono">
-                                    <span x-text="conc.banca || 'Banca a definir'"></span>
-                                    <span x-text="conc.data_prova ? ('Prova: ' + formatarDataBr(conc.data_prova)) : 'Sem data'"></span>
+
+                                <!-- Linha única enxuta de metadados -->
+                                <p class="text-xs sm:text-sm text-slate-600 tabular-nums">
+                                    <span x-text="'Banca: ' + (c.banca || 'A definir')"></span>
+                                    <span x-show="c.vagas_totais" x-text="' · ' + c.vagas_totais + ' vagas'"></span>
+                                    <span x-show="c.salario_max || c.salario_min" x-text="' · Até ' + formatarMoeda(c.salario_max || c.salario_min)"></span>
+                                    <span x-show="c.escolaridade" x-text="' · ' + c.escolaridade"></span>
+                                </p>
+
+                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 tabular-nums pt-0.5">
+                                    <span x-show="c.data_fim_inscricao">
+                                        Inscrições até <strong class="text-slate-900" x-text="formatarData(c.data_fim_inscricao)"></strong>
+                                    </span>
+                                    <span x-show="c.data_prova">
+                                        Prova em <strong class="text-slate-900" x-text="formatarData(c.data_prova)"></strong>
+                                    </span>
+                                    <span x-show="!c.data_prova" class="text-slate-500">Prova a definir</span>
                                 </div>
                             </div>
-                        </template>
-                    </div>
 
-                    <!-- Visão Desktop em Tabela (>= md) -->
-                    <div x-show="resultadosBusca.length > 0" class="hidden md:block overflow-x-auto border border-slate-200 rounded-xl">
-                        <table class="min-w-full divide-y divide-slate-200 text-sm">
-                            <thead class="bg-slate-50 text-xs uppercase font-semibold text-slate-500">
-                                <tr>
-                                    <th class="px-4 py-3 text-left">Órgão / Sigla</th>
-                                    <th class="px-4 py-3 text-left">Status</th>
-                                    <th class="px-4 py-3 text-left">Banca</th>
-                                    <th class="px-4 py-3 text-left">Acre</th>
-                                    <th class="px-4 py-3 text-left">Prova</th>
-                                    <th class="px-4 py-3 text-right">Ação</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-slate-100 bg-white">
-                                <template x-for="conc in resultadosBusca" :key="conc.id">
-                                    <tr class="hover:bg-slate-50 transition">
-                                        <td class="px-4 py-3 font-semibold text-slate-900">
-                                            <button
-                                                type="button"
-                                                @click="abrirDetalhesConcurso(conc.id)"
-                                                class="text-left hover:text-civic-600"
-                                                x-text="(conc.sigla ? conc.sigla + ' — ' : '') + conc.orgao"
-                                            ></button>
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            <span
-                                                class="px-2 py-0.5 rounded text-[11px] font-bold uppercase"
-                                                :class="classeBadgeStatus(conc.status)"
-                                                x-text="rotuloStatus(conc.status)"
-                                            ></span>
-                                        </td>
-                                        <td class="px-4 py-3 text-xs text-slate-600" x-text="conc.banca || '—'"></td>
-                                        <td class="px-4 py-3 text-xs">
-                                            <span x-show="conc.tem_vaga_acre || conc.prova_no_acre" class="font-semibold text-emerald-700">Sim (AC)</span>
-                                            <span x-show="!conc.tem_vaga_acre && !conc.prova_no_acre" class="text-slate-400">—</span>
-                                        </td>
-                                        <td class="px-4 py-3 text-xs font-mono text-slate-700" x-text="formatarDataBr(conc.data_prova) || '—'"></td>
-                                        <td class="px-4 py-3 text-right">
-                                            <button
-                                                type="button"
-                                                @click="abrirDetalhesConcurso(conc.id)"
-                                                class="text-xs font-semibold text-civic-600 hover:underline"
-                                            >
-                                                Ver ficha
-                                            </button>
-                                        </td>
-                                    </tr>
+                            <!-- Ação Primária Única: Programar Concurso com IA -->
+                            <div class="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
+                                <template x-if="!estaProgramado(c.id)">
+                                    <button
+                                        type="button"
+                                        @click="programarConcurso(c.id)"
+                                        :disabled="programandoId === c.id"
+                                        class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white transition disabled:opacity-60"
+                                    >
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                                        </svg>
+                                        <span x-text="programandoId === c.id ? 'Verificando datas...' : 'Programar Concurso'"></span>
+                                    </button>
                                 </template>
-                            </tbody>
-                        </table>
+
+                                <template x-if="estaProgramado(c.id)">
+                                    <button
+                                        type="button"
+                                        @click="aba = 'agenda'"
+                                        class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100 transition"
+                                    >
+                                        <svg class="w-4 h-4 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                                        </svg>
+                                        <span>Programado — Ver na Agenda</span>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <!-- Barra secundária limpa: Expandir Cronograma Completo + Link Oficial -->
+                        <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
+                            <button
+                                type="button"
+                                @click="alternarCronograma(c.id)"
+                                class="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-slate-950"
+                            >
+                                <svg
+                                    class="w-3.5 h-3.5 transition-transform"
+                                    :class="expandidoId === c.id ? 'rotate-180' : ''"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                >
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                                </svg>
+                                <span x-text="expandidoId === c.id ? 'Ocultar cronograma completo' : ('Ver cronograma completo (' + ((c.cronograma_detalhado || []).length || 1) + ' etapas)')"></span>
+                            </button>
+
+                            <a
+                                x-show="c.link_edital"
+                                :href="c.link_edital"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="font-semibold text-slate-600 hover:text-slate-900 hover:underline"
+                            >
+                                Edital / Publicação oficial
+                            </a>
+                        </div>
+
+                        <!-- Cronograma Completo Inline (Progressive Disclosure) -->
+                        <div
+                            x-cloak
+                            x-show="expandidoId === c.id"
+                            class="pt-3 border-t border-slate-100 space-y-3"
+                        >
+                            <div x-show="c.dados_completos?.cargos_destaque?.length" class="text-xs text-slate-600">
+                                <strong class="text-slate-800">Cargos principais:</strong>
+                                <span x-text="(c.dados_completos?.cargos_destaque || []).join(', ')"></span>
+                            </div>
+
+                            <div class="divide-y divide-slate-100 border border-slate-200 rounded-lg bg-slate-50/60">
+                                <template x-for="(etapa, idx) in obterCronogramaExibicao(c)" :key="idx">
+                                    <div class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                        <div>
+                                            <p class="font-semibold text-slate-900" x-text="etapa.evento"></p>
+                                            <p x-show="etapa.descricao" class="text-slate-600 mt-0.5" x-text="etapa.descricao"></p>
+                                        </div>
+                                        <div class="flex items-center gap-3 shrink-0">
+                                            <span class="font-semibold text-slate-800 tabular-nums" x-text="formatarPeriodo(etapa.data_inicio, etapa.data_fim)"></span>
+                                            <a
+                                                x-show="etapa.google_calendar_url"
+                                                :href="etapa.google_calendar_url"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="px-2 py-1 rounded bg-white border border-slate-300 font-semibold text-slate-800 hover:bg-slate-100"
+                                            >
+                                                + Google Agenda
+                                            </a>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <a
+                                    :href="'/api/concursos/' + encodeURIComponent(c.id) + '/agenda.ics'"
+                                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:underline"
+                                >
+                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 12l-3.5-3.5M12 16l3.5-3.5M5 20h14"/>
+                                    </svg>
+                                    <span>Baixar todas as datas deste concurso (.ics)</span>
+                                </a>
+                            </div>
+                        </div>
+                    </article>
+                </template>
+            </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VISÃO 2: MINHA AGENDA (CONCURSOS PROGRAMADOS + GOOGLE AGENDA)   -->
+        <!-- =============================================================== -->
+        <section x-cloak x-show="aba === 'agenda'" class="space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Minha Agenda de Concursos</h2>
+                    <p class="text-sm text-slate-600 mt-0.5">
+                        Todas as datas verificadas dos seus concursos programados, com detecção automática de conflitos.
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <a
+                        href="/api/agenda/meus-concursos.ics"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition"
+                    >
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 12l-3.5-3.5M12 16l3.5-3.5M5 20h14"/>
+                        </svg>
+                        <span>Importar tudo no Google Agenda (.ics)</span>
+                    </a>
+                    <button
+                        type="button"
+                        @click="mostrarLinkAssinatura = !mostrarLinkAssinatura"
+                        class="px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 transition"
+                    >
+                        Link de sincronia contínua
+                    </button>
+                </div>
+            </div>
+
+            <!-- Caixa enxuta para sincronização Google Agenda (Importação imediata ou URL) -->
+            <div x-cloak x-show="mostrarLinkAssinatura" class="bg-white rounded-xl border border-slate-200 p-4 space-y-3 text-xs">
+                <p class="text-slate-700 leading-relaxed">
+                    <strong>Opção 1 (Recomendada — Imediata):</strong> Clique em <strong>Importar tudo no Google Agenda (.ics)</strong> acima e abra o arquivo no celular (ou importe em <a href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">Google Agenda → Importar</a> no computador). Todas as datas entram na hora.
+                </p>
+                <div class="space-y-1.5 pt-1 border-t border-slate-100">
+                    <p class="text-slate-700">
+                        <strong>Opção 2 (Assinatura por URL):</strong> Cole o endereço abaixo em <a href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">Adicionar agenda → De URL</a>:
+                    </p>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input
+                            id="input-url-ics"
+                            type="text"
+                            readonly
+                            :value="icsUrl"
+                            class="flex-1 px-3 py-2 rounded-lg bg-slate-100 border border-slate-300 text-slate-800 select-all"
+                        >
+                        <button
+                            type="button"
+                            @click="copiarIcs()"
+                            class="px-3.5 py-2 rounded-lg font-semibold bg-emerald-700 text-white hover:bg-emerald-800 shrink-0"
+                            x-text="copiado ? 'Copiado!' : 'Copiar link'"
+                        ></button>
                     </div>
                 </div>
             </div>
 
-            <!-- Arquivo Histórico de Edições do DOU -->
-            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                        <h3 class="text-base sm:text-lg font-bold text-slate-900">Arquivo Histórico de Edições do DOU</h3>
-                        <p class="text-xs sm:text-sm text-slate-500">Resumos diários processados com link direto para o PDF oficial.</p>
-                    </div>
-                    <input
-                        type="search"
-                        x-model="buscaHistoricoEdicoes"
-                        @input.debounce.350ms="carregarHistoricoEdicoes()"
-                        placeholder="Filtrar nos resumos..."
-                        class="w-full sm:w-64 px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-civic-600"
+            <!-- Alerta Vermelho de Colisão de Datas -->
+            <div
+                x-cloak
+                x-show="possuiColisoes"
+                class="rounded-xl border border-red-300 bg-red-50 p-4 text-red-950 space-y-1.5"
+                role="alert"
+            >
+                <div class="flex items-center gap-2 font-bold text-sm text-red-900">
+                    <svg class="w-4 h-4 text-red-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/>
+                    </svg>
+                    <span>Conflito de Datas de Prova Detectado</span>
+                </div>
+                <ul class="text-xs text-red-900 space-y-1 pl-6 list-disc">
+                    <template x-for="(c, idx) in conflitos" :key="idx">
+                        <li x-text="c.descricao"></li>
+                    </template>
+                </ul>
+            </div>
+
+            <!-- Estado Vazio -->
+            <div
+                x-show="meusItens.length === 0"
+                class="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-3"
+            >
+                <p class="text-sm font-semibold text-slate-900">Você ainda não programou nenhum concurso.</p>
+                <p class="text-xs text-slate-600">Na aba Concursos, clique em <strong>Programar Concurso</strong> para a IA verificar e agendar todas as datas.</p>
+                <button
+                    type="button"
+                    @click="aba = 'concursos'"
+                    class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white"
+                >
+                    Escolher Concursos
+                </button>
+            </div>
+
+            <!-- Lista de Concursos Programados com Cronograma Completo -->
+            <div x-show="meusItens.length > 0" class="space-y-4">
+                <template x-for="item in meusItens" :key="item.id">
+                    <article
+                        class="bg-white rounded-xl border p-4 sm:p-5 space-y-4"
+                        :class="item.alerta_colisao ? 'border-red-400' : 'border-slate-200'"
                     >
-                </div>
+                        <div x-show="item.alerta_colisao" class="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs font-semibold text-red-900" x-text="item.alerta_colisao"></div>
 
-                <div class="divide-y divide-slate-100">
-                    <template x-if="historicoEdicoes.length === 0">
-                        <div class="py-8 text-center text-sm text-slate-500">
-                            Nenhuma edição histórica encontrada.
-                        </div>
-                    </template>
-
-                    <template x-for="ed in historicoEdicoes" :key="ed.id">
-                        <div class="py-4 flex flex-col md:flex-row md:items-start md:justify-between gap-3 sm:gap-4">
-                            <div class="space-y-1">
-                                <div class="flex items-center gap-2">
-                                    <span class="font-mono text-sm font-bold text-slate-900" x-text="formatarDataBr(ed.data_publicacao)"></span>
-                                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700" x-text="'Edição ' + ed.edicao"></span>
+                        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-base font-bold text-slate-900" x-text="(item.concursos?.sigla ? item.concursos.sigla + ' — ' : '') + (item.concursos?.orgao || 'Concurso')"></h3>
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold" :class="classeStatus(item.concursos?.status)" x-text="rotuloStatus(item.concursos?.status)"></span>
                                 </div>
-                                <p class="text-xs sm:text-sm text-slate-600 leading-relaxed" x-text="ed.resumo_geral_dia"></p>
+                                <p class="text-xs text-slate-600 mt-0.5 tabular-nums">
+                                    <span x-text="'Banca: ' + (item.concursos?.banca || 'A definir')"></span>
+                                    <span x-show="item.concursos?.data_prova" x-text="' · Prova: ' + formatarData(item.concursos?.data_prova)"></span>
+                                </p>
                             </div>
-                            <a
-                                :href="ed.url_pdf_completo"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 shrink-0 self-start"
-                            >
-                                <span>PDF Oficial DOU</span>
-                                <span>&nearr;</span>
-                            </a>
+
+                            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                <label class="sr-only" :for="'status-' + item.id">Situação</label>
+                                <select
+                                    :id="'status-' + item.id"
+                                    :value="item.nivel_interesse"
+                                    @change="atualizarStatusMeu(item.concurso_id, $event.target.value)"
+                                    class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                                >
+                                    <option value="ESTUDANDO">Estudando</option>
+                                    <option value="INSCRITO">Inscrito</option>
+                                    <option value="ACOMPANHANDO">Acompanhando</option>
+                                </select>
+
+                                <a
+                                    :href="'/api/concursos/' + encodeURIComponent(item.concurso_id) + '/agenda.ics'"
+                                    class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                                >
+                                    Baixar .ics
+                                </a>
+
+                                <button
+                                    type="button"
+                                    @click="removerProgramacao(item.concurso_id)"
+                                    class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-red-700 hover:bg-red-50"
+                                >
+                                    Remover
+                                </button>
+                            </div>
                         </div>
-                    </template>
+
+                        <!-- Todas as etapas verificadas com 1 clique para o Google Agenda -->
+                        <div class="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                            <template x-for="(etapa, eIdx) in obterCronogramaExibicao(item.concursos)" :key="eIdx">
+                                <div class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                    <div>
+                                        <span class="font-semibold text-slate-900" x-text="etapa.evento"></span>
+                                        <span x-show="etapa.descricao" class="text-slate-600 block sm:inline sm:ml-1.5" x-text="etapa.descricao ? '— ' + etapa.descricao : ''"></span>
+                                    </div>
+                                    <div class="flex items-center gap-3 shrink-0">
+                                        <span class="font-semibold text-slate-800 tabular-nums" x-text="formatarPeriodo(etapa.data_inicio, etapa.data_fim)"></span>
+                                        <a
+                                            x-show="etapa.google_calendar_url"
+                                            :href="etapa.google_calendar_url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-300 font-semibold text-emerald-900 hover:bg-emerald-100"
+                                        >
+                                            Agendar no Google
+                                        </a>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Nota pessoal salva automaticamente ao sair do campo -->
+                        <div>
+                            <input
+                                type="text"
+                                x-model="item.notas_pessoais"
+                                @change="salvarNota(item.concurso_id, item.notas_pessoais)"
+                                placeholder="Adicionar anotação pessoal (cargo, local de prova, matérias prioritárias)..."
+                                class="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-500 focus:bg-white"
+                            >
+                        </div>
+                    </article>
+                </template>
+            </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VISÃO 3: DIÁRIO OFICIAL DA UNIÃO (EDIÇÕES REAIS CERTIFICADAS)   -->
+        <!-- =============================================================== -->
+        <section x-cloak x-show="aba === 'dou'" class="space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Diário Oficial da União</h2>
+                    <p class="text-sm text-slate-600 mt-0.5">
+                        Edições oficiais verificadas na Imprensa Nacional com acesso direto ao caderno PDF certificado.
+                    </p>
                 </div>
+                <button
+                    type="button"
+                    @click="sincronizarAgora()"
+                    :disabled="sincronizando"
+                    class="self-start sm:self-auto px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                    x-text="sincronizando ? 'Consultando Imprensa Nacional...' : 'Verificar DOU Agora'"
+                ></button>
+            </div>
+
+            <div class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                <template x-if="edicoes.length === 0">
+                    <p class="p-8 text-center text-sm text-slate-600">Nenhuma edição carregada.</p>
+                </template>
+
+                <template x-for="ed in edicoes" :key="ed.id">
+                    <article class="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                        <div class="space-y-1.5 max-w-3xl">
+                            <div class="flex items-center gap-2">
+                                <h3 class="text-sm sm:text-base font-bold text-slate-900 tabular-nums" x-text="formatarData(ed.data_publicacao)"></h3>
+                                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700" x-text="'Edição ' + ed.edicao"></span>
+                            </div>
+                            <p class="text-xs sm:text-sm text-slate-700 leading-relaxed" x-text="ed.resumo_geral_dia"></p>
+                        </div>
+                        <a
+                            :href="ed.url_pdf_completo"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="self-start shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                        >
+                            <span>PDF Oficial (in.gov.br)</span>
+                        </a>
+                    </article>
+                </template>
             </div>
         </section>
     </main>
 
-    <!-- =================================================================== -->
-    <!-- BARRA DE NAVEGAÇÃO INFERIOR ESTILO APP MOBILE (< md)                -->
-    <!-- =================================================================== -->
+    <!-- NAVEGAÇÃO INFERIOR MOBILE (3 Abas Enxutas) -->
     <nav
-        aria-label="Navegação inferior mobile"
-        class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg safe-bottom"
+        aria-label="Navegação mobile"
+        class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 safe-bottom"
     >
-        <div class="grid grid-cols-5 h-14">
+        <div class="grid grid-cols-3 h-14">
             <button
                 type="button"
-                @click="selecionarAba('hoje')"
-                class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition"
-                :class="abaAtiva === 'hoje' ? 'text-civic-700 font-bold' : 'text-slate-500'"
+                @click="aba = 'concursos'"
+                class="flex flex-col items-center justify-center gap-0.5 text-xs font-semibold"
+                :class="aba === 'concursos' ? 'text-emerald-800 font-bold' : 'text-slate-500'"
             >
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2" />
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.2-5.2m1.7-4.3a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
                 </svg>
-                <span>Hoje</span>
+                <span>Concursos</span>
             </button>
 
             <button
                 type="button"
-                @click="selecionarAba('radar_acre')"
-                class="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition"
-                :class="abaAtiva === 'radar_acre' ? 'text-emerald-700 font-bold' : 'text-slate-500'"
-            >
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" />
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-                <span>Acre</span>
-            </button>
-
-            <button
-                type="button"
-                @click="selecionarAba('meus_concursos')"
-                class="relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition"
-                :class="abaAtiva === 'meus_concursos' ? 'text-civic-700 font-bold' : 'text-slate-500'"
+                @click="aba = 'agenda'"
+                class="relative flex flex-col items-center justify-center gap-0.5 text-xs font-semibold"
+                :class="aba === 'agenda' ? 'text-emerald-800 font-bold' : 'text-slate-500'"
             >
                 <div class="relative">
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                     </svg>
                     <span
-                        x-show="metricas.colisoes_ativas > 0"
-                        class="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-white"
+                        x-show="possuiColisoes"
+                        class="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-red-600"
                     ></span>
                 </div>
-                <span>Meus</span>
+                <span>Minha Agenda (<span class="tabular-nums" x-text="meusItens.length">0</span>)</span>
             </button>
 
             <button
                 type="button"
-                @click="selecionarAba(['em_andamento', 'previstos'].includes(abaAtiva) ? abaAtiva : 'em_andamento')"
-                class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition"
-                :class="['em_andamento', 'previstos'].includes(abaAtiva) ? 'text-civic-700 font-bold' : 'text-slate-500'"
+                @click="aba = 'dou'"
+                class="flex flex-col items-center justify-center gap-0.5 text-xs font-semibold"
+                :class="aba === 'dou' ? 'text-emerald-800 font-bold' : 'text-slate-500'"
             >
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                 </svg>
-                <span>Editais</span>
-            </button>
-
-            <button
-                type="button"
-                @click="selecionarAba('historico_busca')"
-                class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition"
-                :class="abaAtiva === 'historico_busca' ? 'text-civic-700 font-bold' : 'text-slate-500'"
-            >
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                <span>Busca</span>
+                <span>Diário Oficial</span>
             </button>
         </div>
     </nav>
 
-    <!-- =================================================================== -->
-    <!-- MODAL 1: DETALHES COMPLETOS DO CONCURSO (BOTTOM SHEET NO CELULAR)   -->
-    <!-- =================================================================== -->
+    <!-- MODAL ENXUTO: CONFIGURAR & TESTAR TELEGRAM -->
     <div
         x-cloak
-        x-show="modalConcursoAberto"
-        class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-        @keydown.escape.window="modalConcursoAberto = false"
+        x-show="modalTelegram"
+        class="fixed inset-0 z-50 bg-slate-950/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        @keydown.escape.window="modalTelegram = false"
     >
         <div
-            @click.outside="modalConcursoAberto = false"
-            class="bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90dvh] flex flex-col overflow-hidden"
+            @click.outside="modalTelegram = false"
+            class="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 space-y-4 shadow-[0_16px_40px_rgba(15,23,42,0.2)] safe-bottom"
         >
-            <div class="px-5 sm:px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-start justify-between gap-4">
-                <div x-show="concursoSelecionado">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span
-                            class="px-2.5 py-0.5 rounded text-xs font-bold uppercase"
-                            :class="classeBadgeStatus(concursoSelecionado?.status)"
-                            x-text="rotuloStatus(concursoSelecionado?.status)"
-                        ></span>
-                        <span x-show="concursoSelecionado?.tem_vaga_acre" class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800">
-                            Vagas no Acre
-                        </span>
-                        <span x-show="concursoSelecionado?.prova_no_acre" class="px-2 py-0.5 rounded text-xs font-semibold bg-teal-100 text-teal-800">
-                            Prova no Acre
-                        </span>
-                    </div>
-                    <h3
-                        class="mt-1.5 text-base sm:text-xl font-bold text-slate-900"
-                        x-text="(concursoSelecionado?.sigla ? concursoSelecionado.sigla + ' — ' : '') + (concursoSelecionado?.orgao || '')"
-                    ></h3>
-                </div>
-
-                <button
-                    type="button"
-                    @click="modalConcursoAberto = false"
-                    class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60"
-                    aria-label="Fechar detalhes"
-                >
-                    ✕
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="text-base font-bold text-slate-900">Alertas no Telegram</h3>
+                <button type="button" @click="modalTelegram = false" class="p-1 text-slate-500 hover:text-slate-900" aria-label="Fechar">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
                 </button>
             </div>
 
-            <div class="p-5 sm:p-6 overflow-y-auto thin-scroll space-y-5" x-show="concursoSelecionado">
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                        <span class="text-slate-500">Banca Organizadora</span>
-                        <p class="mt-1 font-bold text-slate-900 text-sm" x-text="concursoSelecionado?.banca || 'A definir'"></p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                        <span class="text-slate-500">Vagas Totais</span>
-                        <p class="mt-1 font-bold font-mono text-slate-900 text-sm" x-text="concursoSelecionado?.vagas_totais || 'Ver edital'"></p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                        <span class="text-slate-500">Escolaridade</span>
-                        <p class="mt-1 font-bold text-slate-900 text-sm" x-text="concursoSelecionado?.escolaridade || 'Não informada'"></p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                        <span class="text-slate-500">Faixa Salarial</span>
-                        <p class="mt-1 font-bold font-mono text-slate-900 text-sm" x-text="formatarFaixaSalarial(concursoSelecionado)"></p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                        <span class="text-slate-500">Inscrições</span>
-                        <p class="mt-1 font-bold font-mono text-slate-900 text-xs" x-text="formatarIntervaloDatas(concursoSelecionado?.data_inicio_inscricao, concursoSelecionado?.data_fim_inscricao)"></p>
-                    </div>
-                    <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <span class="text-emerald-800 font-semibold">Data da Prova</span>
-                        <p class="mt-1 font-extrabold font-mono text-emerald-950 text-sm" x-text="formatarDataBr(concursoSelecionado?.data_prova) || 'A definir'"></p>
-                    </div>
-                </div>
+            <ol class="text-xs text-slate-700 space-y-1.5 list-decimal list-inside leading-relaxed">
+                <li>No Telegram, abra <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">@BotFather</a>, envie <code>/newbot</code> e copie o <strong>Token</strong>.</li>
+                <li>Abra o bot criado, clique em <strong>Começar (/start)</strong> e teste abaixo para descobrir seu <code>TELEGRAM_CHAT_ID</code> automaticamente.</li>
+                <li>Salve <code>TELEGRAM_BOT_TOKEN</code> e <code>TELEGRAM_CHAT_ID</code> nas variáveis do Render e GitHub Actions.</li>
+            </ol>
 
-                <div x-show="concursoSelecionado?.dados_completos?.cargos_destaque?.length > 0">
-                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Cargos Identificados</h4>
-                    <div class="flex flex-wrap gap-1.5">
-                        <template x-for="(cargo, cIdx) in (concursoSelecionado?.dados_completos?.cargos_destaque || [])" :key="cIdx">
-                            <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-xs font-medium" x-text="cargo"></span>
-                        </template>
-                    </div>
-                </div>
-
-                <div>
-                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Cronograma Detalhado</h4>
-                    <template x-if="!concursoSelecionado?.cronograma_detalhado || concursoSelecionado.cronograma_detalhado.length === 0">
-                        <p class="text-xs text-slate-500">Sem etapas adicionais além das datas principais.</p>
-                    </template>
-                    <div class="space-y-2">
-                        <template x-for="(marco, mIdx) in (concursoSelecionado?.cronograma_detalhado || [])" :key="mIdx">
-                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 rounded-xl border border-slate-200 text-xs gap-1">
-                                <div>
-                                    <span class="font-bold text-slate-900" x-text="marco.evento"></span>
-                                    <p x-show="marco.descricao" class="text-slate-500 mt-0.5" x-text="marco.descricao"></p>
-                                </div>
-                                <span class="font-mono font-semibold text-slate-700 shrink-0" x-text="formatarIntervaloDatas(marco.data_inicio, marco.data_fim)"></span>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-
-                <div>
-                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Histórico Oficial no DOU</h4>
-                    <div class="space-y-2.5">
-                        <template x-for="mov in (concursoSelecionado?.movimentacoes || [])" :key="mov.id">
-                            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-                                <div class="flex items-center justify-between gap-2">
-                                    <span
-                                        class="px-2 py-0.5 rounded text-[10px] font-bold uppercase"
-                                        :class="classeBadgeMovimentacao(mov.tipo)"
-                                        x-text="rotuloMovimentacao(mov.tipo)"
-                                    ></span>
-                                    <span class="font-mono text-slate-500" x-text="formatarDataBr(mov.data_movimentacao)"></span>
-                                </div>
-                                <p class="mt-1.5 text-slate-700 leading-relaxed" x-text="mov.resumo_ia"></p>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-            </div>
-
-            <div class="px-5 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 safe-bottom">
-                <a
-                    x-show="concursoSelecionado?.link_edital"
-                    :href="concursoSelecionado?.link_edital"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-civic-600 hover:underline"
+            <div class="space-y-2.5 text-xs">
+                <input
+                    type="text"
+                    x-model="formTelegram.bot_token"
+                    placeholder="Token do @BotFather (opcional se já salvo no Render)"
+                    class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
                 >
-                    <span>Abrir Publicação Oficial no DOU</span>
-                    <span>&nearr;</span>
-                </a>
-                <span x-show="!concursoSelecionado?.link_edital"></span>
-
-                <div class="flex items-center gap-2 w-full sm:w-auto">
-                    <template x-if="concursoSelecionado && !concursoSelecionado.meu_concurso">
-                        <div class="flex items-center gap-2 w-full sm:w-auto">
-                            <select
-                                x-model="nivelInteresseModal"
-                                class="px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white"
-                            >
-                                <option value="ESTUDANDO">📚 Estudando</option>
-                                <option value="INSCRITO">✅ Inscrito</option>
-                                <option value="ACOMPANHANDO">👀 Acompanhando</option>
-                            </select>
-                            <button
-                                type="button"
-                                @click="adicionarAosMeusConcursos(concursoSelecionado.id, nivelInteresseModal)"
-                                class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition"
-                            >
-                                + Meus Concursos
-                            </button>
-                        </div>
-                    </template>
-
-                    <template x-if="concursoSelecionado && concursoSelecionado.meu_concurso">
-                        <span class="w-full sm:w-auto text-center px-3 py-2 rounded-xl text-xs font-bold bg-emerald-100 text-emerald-800">
-                            ✓ Salvo em Meus Concursos (<span x-text="concursoSelecionado.meu_concurso.nivel_interesse"></span>)
-                        </span>
-                    </template>
-                </div>
+                <input
+                    type="text"
+                    x-model="formTelegram.chat_id"
+                    placeholder="Chat ID (deixe em branco para descobrir automaticamente)"
+                    class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                >
+                <button
+                    type="button"
+                    @click="testarTelegram()"
+                    :disabled="testandoTg"
+                    class="w-full py-2.5 rounded-lg font-semibold bg-emerald-700 hover:bg-emerald-800 text-white transition disabled:opacity-50"
+                    x-text="testandoTg ? 'Enviando teste...' : 'Descobrir Chat ID & Enviar Teste no Telegram'"
+                ></button>
             </div>
         </div>
     </div>
 
-    <!-- =================================================================== -->
-    <!-- MODAL 2: SINCRONIZAÇÃO GOOGLE AGENDA (.ICS ZERO GOOGLE CLOUD)       -->
-    <!-- =================================================================== -->
+    <!-- MODAL ENXUTO: INSTALAR APP NO CELULAR -->
     <div
         x-cloak
-        x-show="modalIcsAberto"
-        class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-        @keydown.escape.window="modalIcsAberto = false"
+        x-show="modalPwa"
+        class="fixed inset-0 z-50 bg-slate-950/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        @keydown.escape.window="modalPwa = false"
     >
         <div
-            @click.outside="modalIcsAberto = false"
-            class="bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full overflow-hidden safe-bottom"
+            @click.outside="modalPwa = false"
+            class="bg-white rounded-t-2xl sm:rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-[0_16px_40px_rgba(15,23,42,0.2)] safe-bottom text-xs text-slate-700"
         >
-            <div class="px-5 sm:px-6 py-4 bg-civic-900 text-white flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <svg class="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <h3 class="text-sm font-bold text-slate-900">Instalar no Celular</h3>
+                <button type="button" @click="modalPwa = false" class="p-1 text-slate-500 hover:text-slate-900" aria-label="Fechar">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                     </svg>
-                    <h3 class="text-sm sm:text-base font-bold">Sincronizar com Google Agenda (.ics)</h3>
-                </div>
-                <button type="button" @click="modalIcsAberto = false" class="text-slate-400 hover:text-white p-1" aria-label="Fechar">✕</button>
+                </button>
             </div>
-
-            <div class="p-5 sm:p-6 space-y-5">
-                <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                    Este feed dinâmico protegido por token sincroniza todas as datas de
-                    <strong>inscrição, isenção, provas e etapas</strong> dos seus concursos monitorados.
-                    Quando o DOU publica uma retificação, sua agenda atualiza automaticamente.
-                </p>
-
-                <div>
-                    <label for="input-ics-url" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                        Sua URL Secreta de Assinatura (.ics)
-                    </label>
-                    <div class="flex flex-col sm:flex-row gap-2">
-                        <input
-                            id="input-ics-url"
-                            type="text"
-                            readonly
-                            :value="icsUrl"
-                            class="flex-1 px-3 py-2.5 rounded-xl bg-slate-100 border border-slate-300 font-mono text-xs text-slate-800 select-all focus:outline-none"
-                        >
-                        <button
-                            id="btn-copiar-ics"
-                            type="button"
-                            @click="copiarUrlIcs()"
-                            class="px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shrink-0"
-                            x-text="copiadoIcs ? '✓ Copiado!' : 'Copiar URL'"
-                        ></button>
-                    </div>
-                </div>
-
-                <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
-                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Como adicionar em 2 cliques no Google Agenda:
-                    </h4>
-                    <ol class="text-xs sm:text-sm text-slate-700 space-y-2 list-decimal list-inside">
-                        <li>
-                            Abra o <a href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener noreferrer" class="font-semibold text-civic-600 hover:underline">Google Agenda (Adicionar por URL)</a>.
-                        </li>
-                        <li>
-                            Cole o link <code class="font-mono text-xs bg-slate-200/70 px-1 py-0.5 rounded">.ics</code> acima e clique em <strong>Adicionar agenda</strong>.
-                        </li>
-                    </ol>
-                </div>
-            </div>
+            <p><strong>Android (Chrome):</strong> Toque no menu de 3 pontos do navegador e escolha <strong>Instalar aplicativo</strong>.</p>
+            <p><strong>iPhone (Safari):</strong> Toque em <strong>Compartilhar</strong> na barra inferior e escolha <strong>Adicionar à Tela de Início</strong>.</p>
         </div>
     </div>
 
-    <!-- =================================================================== -->
-    <!-- MODAL 3: BAIXAR APLICATIVO NO CELULAR (ANDROID / IPHONE PWA)        -->
-    <!-- =================================================================== -->
+    <!-- TOAST DISCRETO -->
     <div
         x-cloak
-        x-show="modalInstalarAppAberto"
-        class="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-        @keydown.escape.window="modalInstalarAppAberto = false"
-    >
-        <div
-            @click.outside="modalInstalarAppAberto = false"
-            class="bg-white rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden safe-bottom"
-        >
-            <div class="px-5 py-4 bg-civic-900 text-white flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <img src="/static/icons/icon-192.png" alt="Ícone Radar DOU" class="w-8 h-8 rounded-lg">
-                    <div>
-                        <h3 class="text-sm sm:text-base font-bold">Instalar Radar DOU no Celular</h3>
-                        <p class="text-[11px] text-slate-300">Funciona em tela cheia como aplicativo nativo</p>
-                    </div>
-                </div>
-                <button type="button" @click="modalInstalarAppAberto = false" class="text-slate-400 hover:text-white p-1" aria-label="Fechar">✕</button>
-            </div>
-
-            <div class="p-5 space-y-4 text-xs sm:text-sm text-slate-700">
-                <!-- Botão direto caso o navegador Android/Chrome suporte prompt nativo -->
-                <div x-show="eventoInstalacaoPwa" class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-2.5">
-                    <p class="font-bold text-emerald-950">Seu navegador permite instalação direta!</p>
-                    <button
-                        type="button"
-                        @click="confirmarPromptNativoPwa()"
-                        class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm transition"
-                    >
-                        Instalar Aplicativo Agora
-                    </button>
-                </div>
-
-                <!-- Guia Android (Chrome / Edge / Samsung) -->
-                <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
-                    <h4 class="font-bold text-slate-900">🤖 No Android (Chrome):</h4>
-                    <ol class="list-decimal list-inside space-y-1 text-xs text-slate-600">
-                        <li>Toque nos <strong>3 pontinhos (⋮)</strong> no canto superior direito do Chrome.</li>
-                        <li>Toque em <strong>"Instalar aplicativo"</strong> ou <strong>"Adicionar à tela inicial"</strong>.</li>
-                    </ol>
-                </div>
-
-                <!-- Guia iPhone / iPad (Safari) -->
-                <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
-                    <h4 class="font-bold text-slate-900">🍎 No iPhone / iOS (Safari):</h4>
-                    <ol class="list-decimal list-inside space-y-1 text-xs text-slate-600">
-                        <li>Abra o site no <strong>Safari</strong> e toque no ícone <strong>Compartilhar</strong> (quadrado com seta para cima na barra inferior).</li>
-                        <li>Role para baixo e toque em <strong>"Adicionar à Tela de Início"</strong>.</li>
-                    </ol>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- =================================================================== -->
-    <!-- TOAST DE FEEDBACK RÁPIDO (ACIMA DA BARRA INFERIOR NO MOBILE)        -->
-    <!-- =================================================================== -->
-    <div
-        x-cloak
-        x-show="toast.visivel"
-        x-transition
-        class="fixed bottom-20 md:bottom-5 right-4 left-4 sm:left-auto z-50 sm:max-w-sm px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-semibold flex items-center gap-2.5"
-        :class="toast.erro ? 'bg-red-600 text-white border-red-700' : 'bg-slate-900 text-white border-slate-800'"
-    >
-        <span x-text="toast.mensagem"></span>
-    </div>
-
-    <!-- Rodapé Institucional -->
-    <footer class="hidden md:block bg-white border-t border-slate-200 mt-12">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-            <p>Radar DOU &amp; Gestor de Concursos • Portal oficial <a href="https://www.in.gov.br" target="_blank" rel="noopener noreferrer" class="font-semibold hover:underline">in.gov.br</a></p>
-            <p class="font-mono">PWA Responsivo • FastAPI • Gemini 2.5 Flash • Supabase</p>
-        </div>
-    </footer>
+        x-show="toast.ativo"
+        x-transition.opacity
+        class="fixed bottom-16 md:bottom-5 right-4 left-4 sm:left-auto z-50 sm:max-w-sm px-4 py-2.5 rounded-xl text-xs font-semibold text-white shadow-[0_10px_25px_rgba(15,23,42,0.2)]"
+        :class="toast.erro ? 'bg-red-700' : 'bg-slate-900'"
+        x-text="toast.msg"
+    ></div>
 </div>
 
-<!-- ======================================================================= -->
-<!-- CONTROLADOR ALPINE.JS                                                   -->
-<!-- ======================================================================= -->
 <script>
-function radarDouApp(configInicial) {
+function radarApp(cfg) {
     return {
-        supabaseConfigured: configInicial.supabaseConfigured,
-        ocultarAvisoDemo: false,
-        icsUrl: configInicial.initialIcsUrl,
-        fallbackPdfUrl: configInicial.fallbackPdfUrl,
-        dataHojeBr: configInicial.dataHojeBr,
+        supabaseConfigured: cfg.supabaseConfigured,
+        telegramConfigured: cfg.telegramConfigured,
+        icsUrl: cfg.initialIcsUrl,
 
-        abaAtiva: 'hoje',
-        carregandoLista: false,
+        aba: 'concursos',
+        carregandoInicial: true,
+        sincronizando: false,
 
-        // PWA Install State
-        eventoInstalacaoPwa: null,
-        appInstaladoStandalone: false,
-        modalInstalarAppAberto: false,
+        // Busca instantânea local (zero requisição por tecla = zero travamento)
+        busca: '',
+        filtroRecorte: 'todos',
+        todosConcursos: [],
+        expandidoId: null,
+        programandoId: null,
 
-        // Estado Dashboard
-        ultimaEdicao: null,
-        metricas: {
-            total_concursos: 0,
-            inscricoes_abertas: 0,
-            previstos_autorizados: 0,
-            radar_acre: 0,
-            meus_concursos: 0,
-            colisoes_ativas: 0,
-            notificacoes_nao_lidas: 0,
-        },
-        movimentacoesRecentes: [],
-        destaquesAcre: [],
+        // Minha Agenda
+        meusItens: [],
+        conflitos: [],
+        possuiColisoes: false,
+        mostrarLinkAssinatura: false,
+        copiado: false,
 
-        // Estado Listagens por Aba
-        filtroRapidoAba: '',
-        listaConcursos: [],
-
-        // Estado Meus Concursos
-        dadosMeusConcursos: {
-            itens: [],
-            conflitos: [],
-            possui_colisoes: false,
-        },
-
-        // Estado Histórico & Busca Avançada
-        filtrosBusca: {
-            q: '',
-            uf: '',
-            banca: '',
-            escolaridade: '',
-            status: '',
-        },
-        resultadosBusca: [],
-        buscaHistoricoEdicoes: '',
-        historicoEdicoes: [],
-
-        // Notificações Internas
-        painelNotificacoesAberto: false,
+        // Diário Oficial & Notificações
+        edicoes: [],
         notificacoes: [],
-        notificacoesNaoLidas: 0,
+        naoLidas: 0,
+        painelNotif: false,
 
-        // Modais e Feedback
-        modalConcursoAberto: false,
-        concursoSelecionado: null,
-        nivelInteresseModal: 'ESTUDANDO',
-        modalIcsAberto: false,
-        copiadoIcs: false,
-        toast: { visivel: false, mensagem: '', erro: false },
+        // Telegram & PWA
+        modalTelegram: false,
+        testandoTg: false,
+        formTelegram: { bot_token: '', chat_id: '' },
+        promptPwa: null,
+        appStandalone: false,
+        modalPwa: false,
+        toast: { ativo: false, msg: '', erro: false },
 
-        async inicializar() {
-            // Detecta se já está rodando instalado em tela cheia (Standalone PWA)
-            this.appInstaladoStandalone = (
-                window.matchMedia('(display-mode: standalone)').matches ||
-                window.navigator.standalone === true
-            );
+        get concursosVisiveis() {
+            const q = this.normalizar(this.busca);
+            return this.todosConcursos.filter((c) => {
+                if (this.filtroRecorte === 'abertos' && !['INSCRICOES_ABERTAS', 'EM_ANDAMENTO'].includes(c.status)) {
+                    return false;
+                }
+                if (this.filtroRecorte === 'acre' && !(c.tem_vaga_acre || c.prova_no_acre)) {
+                    return false;
+                }
+                if (this.filtroRecorte === 'previstos' && !['PREVISTO', 'AUTORIZADO'].includes(c.status)) {
+                    return false;
+                }
+                if (!q) return true;
+                const alvo = this.normalizar([
+                    c.sigla || '',
+                    c.orgao || '',
+                    c.banca || '',
+                    c.escolaridade || '',
+                    (c.estados_abrangencia || []).join(' '),
+                    (c.dados_completos?.cargos_destaque || []).join(' '),
+                ].join(' '));
+                return alvo.includes(q);
+            });
+        },
 
-            // Captura evento nativo de instalação PWA no Android / Chrome / Edge
+        async init() {
+            this.appStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
             window.addEventListener('beforeinstallprompt', (e) => {
                 e.preventDefault();
-                this.eventoInstalacaoPwa = e;
+                this.promptPwa = e;
             });
 
-            window.addEventListener('appinstalled', () => {
-                this.appInstaladoStandalone = true;
-                this.eventoInstalacaoPwa = null;
-                this.modalInstalarAppAberto = false;
-                this.mostrarToast('Aplicativo Radar DOU instalado no seu dispositivo!');
-            });
-
-            await Promise.all([
-                this.carregarOverview(),
-                this.carregarNotificacoes(),
-            ]);
+            await this.carregarTudo();
         },
 
-        async acionarInstalacaoCelular() {
-            if (this.eventoInstalacaoPwa) {
-                await this.confirmarPromptNativoPwa();
-            } else {
-                this.modalInstalarAppAberto = true;
-            }
-        },
-
-        async confirmarPromptNativoPwa() {
-            if (!this.eventoInstalacaoPwa) return;
-            this.eventoInstalacaoPwa.prompt();
-            const escolha = await this.eventoInstalacaoPwa.userChoice;
-            if (escolha.outcome === 'accepted') {
-                this.eventoInstalacaoPwa = null;
-                this.modalInstalarAppAberto = false;
-            }
-        },
-
-        mostrarToast(mensagem, erro = false) {
-            this.toast = { visivel: true, mensagem, erro };
-            setTimeout(() => {
-                this.toast.visivel = false;
-            }, 3800);
-        },
-
-        async selecionarAba(novaAba) {
-            this.abaAtiva = novaAba;
-            this.filtroRapidoAba = '';
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-
-            if (novaAba === 'hoje') {
-                await this.carregarOverview();
-            } else if (['radar_acre', 'em_andamento', 'previstos'].includes(novaAba)) {
-                await this.carregarConcursosDaAba();
-            } else if (novaAba === 'meus_concursos') {
-                await this.carregarMeusConcursos();
-            } else if (novaAba === 'historico_busca') {
-                await Promise.all([
-                    this.executarBuscaAvancada(),
-                    this.carregarHistoricoEdicoes(),
+        async carregarTudo() {
+            try {
+                const [rConc, rMeus, rEd, rNot] = await Promise.all([
+                    fetch('/api/concursos?limite=200'),
+                    fetch('/api/meus-concursos'),
+                    fetch('/api/edicoes'),
+                    fetch('/api/notificacoes'),
                 ]);
-            }
-        },
 
-        async carregarOverview() {
-            try {
-                const resp = await fetch('/api/overview');
-                if (!resp.ok) return;
-                const data = await resp.json();
-                this.supabaseConfigured = data.supabase_configured;
-                this.ultimaEdicao = data.ultima_edicao;
-                this.metricas = data.metricas || this.metricas;
-                this.movimentacoesRecentes = data.movimentacoes_recentes || [];
-                this.destaquesAcre = data.destaques_acre || [];
-                if (data.ics_url) this.icsUrl = data.ics_url;
-                this.notificacoesNaoLidas = this.metricas.notificacoes_nao_lidas || 0;
-            } catch (e) {
-                console.error('Erro ao carregar overview:', e);
-            }
-        },
-
-        async carregarConcursosDaAba() {
-            this.carregandoLista = true;
-            try {
-                const params = new URLSearchParams({ aba: this.abaAtiva });
-                if (this.filtroRapidoAba.trim()) {
-                    params.set('q', this.filtroRapidoAba.trim());
+                if (rConc.ok) {
+                    const d = await rConc.json();
+                    this.todosConcursos = d.itens || [];
                 }
-                if (this.abaAtiva === 'radar_acre') {
-                    params.set('apenas_acre', 'true');
+                if (rMeus.ok) {
+                    const m = await rMeus.json();
+                    this.meusItens = m.itens || [];
+                    this.conflitos = m.conflitos || [];
+                    this.possuiColisoes = Boolean(m.possui_colisoes);
+                    if (m.ics_url) this.icsUrl = m.ics_url;
                 }
-                const resp = await fetch('/api/concursos?' + params.toString());
-                if (resp.ok) {
-                    const data = await resp.json();
-                    this.listaConcursos = data.itens || [];
+                if (rEd.ok) {
+                    const e = await rEd.json();
+                    this.edicoes = e.itens || [];
                 }
-            } catch (e) {
-                console.error('Erro ao carregar concursos:', e);
+                if (rNot.ok) {
+                    const n = await rNot.json();
+                    this.notificacoes = n.itens || [];
+                    this.naoLidas = n.nao_lidas || 0;
+                }
+            } catch (err) {
+                console.error(err);
             } finally {
-                this.carregandoLista = false;
+                this.carregandoInicial = false;
             }
         },
 
-        async carregarMeusConcursos() {
+        normalizar(str) {
+            return String(str || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase()
+                .trim();
+        },
+
+        aviso(msg, erro = false) {
+            this.toast = { ativo: true, msg, erro };
+            clearTimeout(this._t);
+            this._t = setTimeout(() => { this.toast.ativo = false; }, 3500);
+        },
+
+        estaProgramado(concursoId) {
+            return this.meusItens.some((m) => String(m.concurso_id) === String(concursoId));
+        },
+
+        alternarCronograma(id) {
+            this.expandidoId = this.expandidoId === id ? null : id;
+        },
+
+        obterCronogramaExibicao(c) {
+            if (!c) return [];
+            const lista = c.cronograma_detalhado || [];
+            if (lista.length > 0) return lista;
+            const fallback = [];
+            if (c.data_inicio_inscricao || c.data_fim_inscricao) {
+                fallback.push({ evento: 'Inscrições', data_inicio: c.data_inicio_inscricao, data_fim: c.data_fim_inscricao });
+            }
+            if (c.data_isencao) {
+                fallback.push({ evento: 'Isenção de Taxa', data_inicio: c.data_isencao, data_fim: c.data_isencao });
+            }
+            if (c.data_prova) {
+                fallback.push({ evento: 'Prova Objetiva', data_inicio: c.data_prova, data_fim: c.data_prova });
+            }
+            return fallback.length ? fallback : [{ evento: 'Aguardando cronograma oficial no edital', data_inicio: null, data_fim: null }];
+        },
+
+        async programarConcurso(concursoId) {
+            this.programandoId = concursoId;
             try {
-                const resp = await fetch('/api/meus-concursos');
-                if (!resp.ok) return;
+                const resp = await fetch('/api/concursos/' + encodeURIComponent(concursoId) + '/programar', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ nivel_interesse: 'ESTUDANDO' }),
+                });
                 const data = await resp.json();
-                this.dadosMeusConcursos = {
-                    itens: data.itens || [],
-                    conflitos: data.conflitos || [],
-                    possui_colisoes: Boolean(data.possui_colisoes),
-                };
-                if (data.ics_url) this.icsUrl = data.ics_url;
-                this.metricas.meus_concursos = this.dadosMeusConcursos.itens.length;
-                this.metricas.colisoes_ativas = this.dadosMeusConcursos.itens.filter(i => i.alerta_colisao).length;
-            } catch (e) {
-                console.error('Erro ao carregar Meus Concursos:', e);
-            }
-        },
-
-        async executarBuscaAvancada() {
-            try {
-                const params = new URLSearchParams();
-                if (this.filtrosBusca.q.trim()) params.set('q', this.filtrosBusca.q.trim());
-                if (this.filtrosBusca.uf) params.set('uf', this.filtrosBusca.uf);
-                if (this.filtrosBusca.banca.trim()) params.set('banca', this.filtrosBusca.banca.trim());
-                if (this.filtrosBusca.escolaridade) params.set('escolaridade', this.filtrosBusca.escolaridade);
-                if (this.filtrosBusca.status) params.set('status', this.filtrosBusca.status);
-
-                const resp = await fetch('/api/concursos?' + params.toString());
-                if (resp.ok) {
-                    const data = await resp.json();
-                    this.resultadosBusca = data.itens || [];
-                }
-            } catch (e) {
-                console.error('Erro na busca avançada:', e);
-            }
-        },
-
-        limparFiltrosBusca() {
-            this.filtrosBusca = { q: '', uf: '', banca: '', escolaridade: '', status: '' };
-            this.executarBuscaAvancada();
-        },
-
-        async carregarHistoricoEdicoes() {
-            try {
-                const params = new URLSearchParams();
-                if (this.buscaHistoricoEdicoes.trim()) {
-                    params.set('q', this.buscaHistoricoEdicoes.trim());
-                }
-                const resp = await fetch('/api/edicoes?' + params.toString());
-                if (resp.ok) {
-                    const data = await resp.json();
-                    this.historicoEdicoes = data.itens || [];
-                }
-            } catch (e) {
-                console.error('Erro ao carregar edições:', e);
-            }
-        },
-
-        async abrirDetalhesConcurso(concursoId) {
-            if (!concursoId) return;
-            try {
-                const resp = await fetch('/api/concursos/' + encodeURIComponent(concursoId));
                 if (!resp.ok) {
-                    this.mostrarToast('Não foi possível carregar os detalhes deste concurso.', true);
+                    this.aviso(data.detail || 'Falha ao programar concurso.', true);
                     return;
                 }
-                this.concursoSelecionado = await resp.json();
-                this.nivelInteresseModal = 'ESTUDANDO';
-                this.modalConcursoAberto = true;
+
+                this.meusItens = data.itens || [];
+                this.conflitos = data.conflitos || [];
+                this.possuiColisoes = Boolean(data.possui_colisoes);
+                if (data.ics_url) this.icsUrl = data.ics_url;
+
+                // Atualiza as etapas verificadas localmente
+                const idx = this.todosConcursos.findIndex((x) => String(x.id) === String(concursoId));
+                if (idx >= 0 && data.etapas_verificadas) {
+                    this.todosConcursos[idx].cronograma_detalhado = data.etapas_verificadas;
+                }
+                this.expandidoId = concursoId;
+
+                if (this.possuiColisoes) {
+                    this.aviso('Concurso programado! Atenção: conflito de data de prova detectado.', true);
+                } else {
+                    this.aviso(data.mensagem || 'Concurso programado na Minha Agenda!');
+                }
             } catch (e) {
-                this.mostrarToast('Falha de comunicação com o servidor.', true);
+                this.aviso('Erro de conexão ao programar concurso.', true);
+            } finally {
+                this.programandoId = null;
             }
         },
 
-        async adicionarAosMeusConcursos(concursoId, nivelInteresse = 'ESTUDANDO') {
+        async atualizarStatusMeu(concursoId, nivel) {
+            const resp = await fetch('/api/meus-concursos/' + encodeURIComponent(concursoId), {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nivel_interesse: nivel }),
+            });
+            if (resp.ok) this.aviso('Situação atualizada.');
+        },
+
+        async salvarNota(concursoId, nota) {
+            const resp = await fetch('/api/meus-concursos/' + encodeURIComponent(concursoId), {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ notas_pessoais: nota || '' }),
+            });
+            if (resp.ok) this.aviso('Anotação salva.');
+        },
+
+        async removerProgramacao(concursoId) {
+            const resp = await fetch('/api/meus-concursos/' + encodeURIComponent(concursoId), { method: 'DELETE' });
+            if (resp.ok) {
+                const data = await resp.json();
+                this.meusItens = data.itens || [];
+                this.conflitos = data.conflitos || [];
+                this.possuiColisoes = Boolean(data.possui_colisoes);
+                this.aviso('Concurso removido da agenda.');
+            }
+        },
+
+        async sincronizarAgora() {
+            this.sincronizando = true;
             try {
-                const resp = await fetch('/api/meus-concursos', {
+                const resp = await fetch('/api/sincronizar', { method: 'POST' });
+                const data = await resp.json();
+                this.aviso(data.mensagem || 'Sincronização iniciada.');
+                setTimeout(() => this.carregarTudo(), 3500);
+            } catch {
+                this.aviso('Falha ao solicitar atualização.', true);
+            } finally {
+                setTimeout(() => { this.sincronizando = false; }, 1500);
+            }
+        },
+
+        async testarTelegram() {
+            this.testandoTg = true;
+            try {
+                const resp = await fetch('/api/telegram/testar', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        concurso_id: concursoId,
-                        nivel_interesse: nivelInteresse,
+                        bot_token: this.formTelegram.bot_token || null,
+                        chat_id: this.formTelegram.chat_id || null,
                     }),
                 });
                 const data = await resp.json();
                 if (!resp.ok) {
-                    this.mostrarToast(data.detail || 'Erro ao salvar concurso.', true);
+                    this.aviso(data.detail || 'Falha no teste do Telegram.', true);
                     return;
                 }
-
-                if (data.possui_colisoes) {
-                    this.mostrarToast('Adicionado! Atenção: colisão de datas de prova detectada.', true);
-                } else {
-                    this.mostrarToast('Concurso adicionado aos Meus Concursos!');
-                }
-
-                await Promise.all([
-                    this.carregarOverview(),
-                    this.carregarMeusConcursos(),
-                    this.carregarNotificacoes(),
-                ]);
-
-                if (['radar_acre', 'em_andamento', 'previstos'].includes(this.abaAtiva)) {
-                    await this.carregarConcursosDaAba();
-                }
-                if (this.modalConcursoAberto && this.concursoSelecionado?.id === concursoId) {
-                    await this.abrirDetalhesConcurso(concursoId);
-                }
-            } catch (e) {
-                this.mostrarToast('Erro ao adicionar concurso.', true);
+                if (data.chat_id) this.formTelegram.chat_id = data.chat_id;
+                this.telegramConfigured = true;
+                this.aviso(data.mensagem + ' (Chat ID: ' + data.chat_id + ')');
+            } catch {
+                this.aviso('Erro ao testar conexão com o Telegram.', true);
+            } finally {
+                this.testandoTg = false;
             }
         },
 
-        async atualizarNivelInteresse(concursoId, novoNivel) {
-            try {
-                const resp = await fetch('/api/meus-concursos/' + encodeURIComponent(concursoId), {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ nivel_interesse: novoNivel }),
-                });
-                if (resp.ok) {
-                    this.mostrarToast('Status atualizado para ' + novoNivel + '.');
-                    await this.carregarMeusConcursos();
-                }
-            } catch (e) {
-                this.mostrarToast('Erro ao atualizar nível de interesse.', true);
+        async lerNotificacao(id) {
+            const resp = await fetch('/api/notificacoes/' + encodeURIComponent(id) + '/lida', { method: 'PATCH' });
+            if (resp.ok) {
+                const n = this.notificacoes.find((x) => x.id === id);
+                if (n) n.lida = true;
+                this.naoLidas = Math.max(0, this.naoLidas - 1);
             }
         },
 
-        async salvarNotasPessoais(concursoId, notas) {
-            try {
-                const resp = await fetch('/api/meus-concursos/' + encodeURIComponent(concursoId), {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ notas_pessoais: notas || '' }),
-                });
-                if (resp.ok) {
-                    this.mostrarToast('Notas pessoais salvas.');
-                }
-            } catch (e) {
-                this.mostrarToast('Erro ao salvar notas.', true);
+        async lerTodasNotificacoes() {
+            const resp = await fetch('/api/notificacoes/ler-todas', { method: 'POST' });
+            if (resp.ok) {
+                this.notificacoes.forEach((n) => { n.lida = true; });
+                this.naoLidas = 0;
             }
         },
 
-        async removerDeMeusConcursos(concursoId) {
-            try {
-                const resp = await fetch('/api/meus-concursos/' + encodeURIComponent(concursoId), {
-                    method: 'DELETE',
-                });
-                if (resp.ok) {
-                    this.mostrarToast('Concurso removido da sua carteira.');
-                    await Promise.all([
-                        this.carregarMeusConcursos(),
-                        this.carregarOverview(),
-                    ]);
-                }
-            } catch (e) {
-                this.mostrarToast('Erro ao remover concurso.', true);
-            }
-        },
-
-        async carregarNotificacoes() {
-            try {
-                const resp = await fetch('/api/notificacoes');
-                if (!resp.ok) return;
-                const data = await resp.json();
-                this.notificacoes = data.itens || [];
-                this.notificacoesNaoLidas = data.nao_lidas || 0;
-            } catch (e) {
-                console.error('Erro ao carregar notificações:', e);
-            }
-        },
-
-        async alternarPainelNotificacoes() {
-            this.painelNotificacoesAberto = !this.painelNotificacoesAberto;
-            if (this.painelNotificacoesAberto) {
-                await this.carregarNotificacoes();
-            }
-        },
-
-        async marcarNotificacaoLida(id) {
-            try {
-                const resp = await fetch('/api/notificacoes/' + encodeURIComponent(id) + '/lida', {
-                    method: 'PATCH',
-                });
-                if (resp.ok) {
-                    await this.carregarNotificacoes();
-                }
-            } catch (e) {
-                console.error(e);
-            }
-        },
-
-        async marcarTodasNotificacoesLidas() {
-            try {
-                const resp = await fetch('/api/notificacoes/ler-todas', { method: 'POST' });
-                if (resp.ok) {
-                    await this.carregarNotificacoes();
-                    this.mostrarToast('Todas as notificações marcadas como lidas.');
-                }
-            } catch (e) {
-                console.error(e);
-            }
-        },
-
-        async copiarUrlIcs() {
+        async copiarIcs() {
             try {
                 await navigator.clipboard.writeText(this.icsUrl);
-                this.copiadoIcs = true;
-                this.mostrarToast('URL .ics copiada! Cole no Google Agenda.');
-                setTimeout(() => { this.copiadoIcs = false; }, 2500);
-            } catch (e) {
-                const input = document.getElementById('input-ics-url');
-                if (input) {
-                    input.select();
-                    document.execCommand('copy');
-                    this.copiadoIcs = true;
-                }
-            }
-        },
-
-        tituloAbaListagem() {
-            if (this.abaAtiva === 'radar_acre') return 'Radar Acre — Vagas e Provas no AC';
-            if (this.abaAtiva === 'em_andamento') return 'Inscrições Abertas & Em Andamento';
-            if (this.abaAtiva === 'previstos') return 'Previstos: Autorizados & Comissões';
-            return 'Concursos Públicos';
-        },
-
-        subtituloAbaListagem() {
-            if (this.abaAtiva === 'radar_acre') return 'Certames do Acre, Região Norte ou nacionais com prova em Rio Branco/AC.';
-            if (this.abaAtiva === 'em_andamento') return 'Editais publicados com inscrições vigentes ou etapas em andamento.';
-            if (this.abaAtiva === 'previstos') return 'Órgãos com comissão organizadora designada, banca contratada ou portaria autorizativa.';
-            return '';
-        },
-
-        formatarDataBr(isoStr) {
-            if (!isoStr) return '';
-            const m = String(isoStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
-            if (!m) return isoStr;
-            return `${m[3]}/${m[2]}/${m[1]}`;
-        },
-
-        formatarDataHoraCurta(isoStr) {
-            if (!isoStr) return '';
-            try {
-                const d = new Date(isoStr);
-                return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                this.copiado = true;
+                this.aviso('Link copiado para a área de transferência.');
+                setTimeout(() => { this.copiado = false; }, 2200);
             } catch {
-                return this.formatarDataBr(isoStr);
+                const el = document.getElementById('input-url-ics');
+                if (el) { el.select(); document.execCommand('copy'); }
             }
         },
 
-        formatarIntervaloDatas(ini, fim) {
-            const d1 = this.formatarDataBr(ini);
-            const d2 = this.formatarDataBr(fim);
-            if (d1 && d2 && d1 !== d2) return `${d1} a ${d2}`;
-            return d1 || d2 || 'A definir';
+        async instalarApp() {
+            if (this.promptPwa) {
+                this.promptPwa.prompt();
+                const res = await this.promptPwa.userChoice;
+                if (res.outcome === 'accepted') this.promptPwa = null;
+            } else {
+                this.modalPwa = true;
+            }
         },
 
-        formatarMoeda(valor) {
-            if (valor === null || valor === undefined || valor === '') return '';
-            return Number(valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+        formatarData(iso) {
+            if (!iso) return '';
+            const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
         },
 
-        formatarFaixaSalarial(conc) {
-            if (!conc) return 'Ver edital';
-            const sMin = this.formatarMoeda(conc.salario_min);
-            const sMax = this.formatarMoeda(conc.salario_max);
-            if (sMin && sMax && sMin !== sMax) return `${sMin} até ${sMax}`;
-            return sMax || sMin || 'Ver edital';
+        formatarPeriodo(d1, d2) {
+            const a = this.formatarData(d1);
+            const b = this.formatarData(d2);
+            if (a && b && a !== b) return `${a} a ${b}`;
+            return a || b || 'A definir';
         },
 
-        resumoVagasSalario(conc) {
-            const partes = [];
-            if (conc.vagas_totais) partes.push(`${conc.vagas_totais} vg`);
-            const sal = this.formatarMoeda(conc.salario_max || conc.salario_min);
-            if (sal) partes.push(`até ${sal}`);
-            return partes.join(' • ') || 'Consultar edital';
+        formatarMoeda(v) {
+            if (!v) return '';
+            return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
         },
 
-        rotuloStatus(status) {
-            const mapa = {
+        rotuloStatus(st) {
+            return {
                 INSCRICOES_ABERTAS: 'Inscrições Abertas',
                 EM_ANDAMENTO: 'Em Andamento',
                 AUTORIZADO: 'Autorizado',
-                PREVISTO: 'Previsto / Comissão',
+                PREVISTO: 'Previsto',
                 ENCERRADO: 'Encerrado',
-            };
-            return mapa[status] || status || 'Previsto';
+            }[st] || st || 'Previsto';
         },
 
-        classeBadgeStatus(status) {
-            const mapa = {
-                INSCRICOES_ABERTAS: 'bg-emerald-100 text-emerald-800',
-                EM_ANDAMENTO: 'bg-sky-100 text-sky-800',
-                AUTORIZADO: 'bg-amber-100 text-amber-800',
+        classeStatus(st) {
+            return {
+                INSCRICOES_ABERTAS: 'bg-emerald-100 text-emerald-900',
+                EM_ANDAMENTO: 'bg-sky-100 text-sky-900',
+                AUTORIZADO: 'bg-amber-100 text-amber-900',
                 PREVISTO: 'bg-slate-200 text-slate-800',
-                ENCERRADO: 'bg-slate-100 text-slate-500',
-            };
-            return mapa[status] || 'bg-slate-100 text-slate-700';
+                ENCERRADO: 'bg-slate-100 text-slate-600',
+            }[st] || 'bg-slate-100 text-slate-700';
         },
-
-        rotuloMovimentacao(tipo) {
-            const mapa = {
-                NOVO_EDITAL: 'Novo Edital',
-                RETIFICACAO: 'Retificação',
-                COMISSAO_FORMADA: 'Comissão / Banca',
-                AUTORIZACAO: 'Autorização',
-                RESULTADO: 'Resultado / Etapa',
-                HOMOLOGACAO: 'Homologação',
-            };
-            return mapa[tipo] || tipo;
-        },
-
-        classeBadgeMovimentacao(tipo) {
-            const mapa = {
-                NOVO_EDITAL: 'bg-emerald-100 text-emerald-800',
-                RETIFICACAO: 'bg-red-100 text-red-800',
-                COMISSAO_FORMADA: 'bg-amber-100 text-amber-800',
-                AUTORIZACAO: 'bg-amber-100 text-amber-900',
-                RESULTADO: 'bg-sky-100 text-sky-800',
-                HOMOLOGACAO: 'bg-slate-200 text-slate-700',
-            };
-            return mapa[tipo] || 'bg-slate-100 text-slate-700';
-        },
-
-        rotuloTipoNotificacao(tipo) {
-            const mapa = {
-                DIARIO_NOVO: 'Diário Processado',
-                ATUALIZACAO_MEU_CONCURSO: 'Meu Concurso',
-                COLISAO_DATAS: 'Colisão de Datas',
-                RADAR_ACRE: 'Radar Acre',
-            };
-            return mapa[tipo] || tipo;
-        },
-
-        classeBadgeNotificacao(tipo) {
-            const mapa = {
-                DIARIO_NOVO: 'bg-slate-200 text-slate-800',
-                ATUALIZACAO_MEU_CONCURSO: 'bg-amber-100 text-amber-900',
-                COLISAO_DATAS: 'bg-red-100 text-red-800',
-                RADAR_ACRE: 'bg-emerald-100 text-emerald-800',
-            };
-            return mapa[tipo] || 'bg-slate-100 text-slate-700';
-        }
     };
 }
 </script>

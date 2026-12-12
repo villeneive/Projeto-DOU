@@ -545,3 +545,117 @@ class GeminiDOUAnalyzer:
         )
         detalhe = " ".join(resumos_lotes[:3]).strip()
         return f"{cabecalho} {detalhe}".strip()
+
+    def auditar_cronograma_concurso(
+        self,
+        concurso: dict,
+        texto_extra_edital: str = "",
+    ) -> list[dict]:
+        """
+        Verifica e estrutura todas as datas do cronograma de um concurso para a
+        ação 'Programar Concurso'. Combina datas canônicas do registro, cronograma
+        existente e extração via `gemini-2.5-flash` caso configurada.
+        """
+        from services.supabase_client import mesclar_cronogramas
+
+        # 1. Garante que as 4 datas canônicas estejam presentes na linha do tempo base
+        base_canonic: list[dict] = []
+        dt_ini = sanitizar_data_iso(concurso.get("data_inicio_inscricao"))
+        dt_fim = sanitizar_data_iso(concurso.get("data_fim_inscricao"))
+        dt_ise = sanitizar_data_iso(concurso.get("data_isencao"))
+        dt_prv = sanitizar_data_iso(concurso.get("data_prova"))
+
+        if dt_ise:
+            base_canonic.append(
+                {
+                    "evento": "Solicitação de Isenção de Taxa",
+                    "data_inicio": dt_ise,
+                    "data_fim": dt_ise,
+                    "descricao": "Prazo limite para pedido de isenção da taxa de inscrição.",
+                }
+            )
+        if dt_ini or dt_fim:
+            base_canonic.append(
+                {
+                    "evento": "Período de Inscrições",
+                    "data_inicio": dt_ini or dt_fim,
+                    "data_fim": dt_fim or dt_ini,
+                    "descricao": f"Inscrições junto à banca {concurso.get('banca') or 'organizadora'}.",
+                }
+            )
+        if dt_fim:
+            base_canonic.append(
+                {
+                    "evento": "Último Dia de Inscrição e Conferência de Boleto/GRU",
+                    "data_inicio": dt_fim,
+                    "data_fim": dt_fim,
+                    "descricao": "Encerramento das inscrições; verifique o vencimento da taxa.",
+                }
+            )
+        if dt_prv:
+            base_canonic.append(
+                {
+                    "evento": "Aplicação da Prova Objetiva",
+                    "data_inicio": dt_prv,
+                    "data_fim": dt_prv,
+                    "descricao": "Data principal de aplicação das provas presenciais.",
+                }
+            )
+
+        cronograma_acumulado = mesclar_cronogramas(
+            base_canonic,
+            concurso.get("cronograma_detalhado") or [],
+        )
+
+        # 2. Se Gemini estiver configurado e houver texto adicional ou poucas etapas, audita com IA
+        if self.is_configured and (texto_extra_edital.strip() or len(cronograma_acumulado) < 3):
+            class AuditoriaCronogramaSchema(BaseModel):
+                etapas: list[ItemCronogramaSchema] = Field(default_factory=list)
+
+            prompt = (
+                "Extraia e audite TODAS as datas e etapas verídicas do cronograma deste concurso público "
+                "(inscrições, isenção, pagamento da taxa, locais de prova, prova objetiva, discursiva, "
+                "gabarito, recursos, TAF/títulos/heteroidentificação e resultado final). "
+                "NUNCA invente datas não mencionadas; use formato ISO YYYY-MM-DD.\n\n"
+                f"Órgão: {concurso.get('orgao')} ({concurso.get('sigla') or ''})\n"
+                f"Banca: {concurso.get('banca') or 'N/A'}\n"
+                f"Datas conhecidas: início={dt_ini}, isenção={dt_ise}, fim={dt_fim}, prova={dt_prv}\n"
+                f"Cronograma já registrado: {cronograma_acumulado}\n"
+                f"Texto da publicação/edital:\n{texto_extra_edital[:9000]}"
+            )
+            try:
+                resp = self.client.models.generate_content(
+                    model=self.model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=AuditoriaCronogramaSchema,
+                        temperature=0.0,
+                    ),
+                )
+                parsed = (
+                    resp.parsed
+                    if isinstance(getattr(resp, "parsed", None), AuditoriaCronogramaSchema)
+                    else AuditoriaCronogramaSchema.model_validate_json(resp.text or "{}")
+                )
+                novas_etapas = []
+                for et in parsed.etapas:
+                    d1 = sanitizar_data_iso(et.data_inicio)
+                    d2 = sanitizar_data_iso(et.data_fim)
+                    if et.evento and (d1 or et.descricao):
+                        novas_etapas.append(
+                            {
+                                "evento": et.evento,
+                                "data_inicio": d1,
+                                "data_fim": d2 or d1,
+                                "descricao": et.descricao,
+                            }
+                        )
+                if novas_etapas:
+                    cronograma_acumulado = mesclar_cronogramas(
+                        cronograma_acumulado, novas_etapas
+                    )
+            except Exception as exc:
+                logger.warning("Auditoria IA de cronograma usou base determinística: %s", exc)
+
+        return cronograma_acumulado

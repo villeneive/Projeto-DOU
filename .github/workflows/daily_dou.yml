@@ -1,14 +1,10 @@
 name: Radar DOU - Coleta e Análise Diária
 
 on:
-  # Executa 2x ao dia em dias úteis (Segunda a Sexta):
-  # 1) 11:30 UTC (08:30 Brasília / 06:30 Rio Branco-AC) -> Edição Ordinária da manhã
-  # 2) 19:00 UTC (16:00 Brasília / 14:00 Rio Branco-AC) -> Edições Extras vespertinas
   schedule:
     - cron: "30 11 * * 1-5"
     - cron: "0 19 * * 1-5"
 
-  # Permite execução manual sob demanda na aba Actions do GitHub
   workflow_dispatch:
     inputs:
       data_alvo:
@@ -16,7 +12,7 @@ on:
         required: false
         default: ""
       dry_run:
-        description: "Modo simulação sem gravar no banco/WhatsApp"
+        description: "Modo simulação sem gravar no banco/Telegram"
         required: false
         type: boolean
         default: false
@@ -27,7 +23,7 @@ concurrency:
 
 jobs:
   processar-dou:
-    name: Coletar DOU, Extrair com Gemini e Notificar
+    name: Sincronizar DOU, Concursos Abertos e Alertas Telegram
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -46,7 +42,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Executar Pipeline Diário do Radar DOU
+      - name: Executar Pipeline Diário (DOU + Concursos Abertos)
         env:
           TZ: America/Rio_Branco
           APP_TIMEZONE: America/Rio_Branco
@@ -54,8 +50,8 @@ jobs:
           GEMINI_MODEL: gemini-2.5-flash
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
-          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           ARGS=""
           if [ -n "${{ inputs.data_alvo }}" ]; then

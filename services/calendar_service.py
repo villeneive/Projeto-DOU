@@ -510,7 +510,7 @@ def gerar_feed_ics_meus_concursos(
                 uid_marco = f"etapa-{slug_uid(nome_evento)}-{dt_m_ini.isoformat()}"
                 criar_evento(
                     sufixo_uid=uid_marco,
-                    titulo=f"📌 [{sigla or orgao}] {nome_evento}",
+                    titulo=f"[{sigla or orgao}] {nome_evento}",
                     dt_ini=dt_m_ini,
                     dt_fim=dt_m_fim,
                     detalhe_extra=str(marco.get("descricao") or nome_evento),
@@ -518,3 +518,96 @@ def gerar_feed_ics_meus_concursos(
                 )
 
     return cal.to_ical()
+
+
+def gerar_link_google_calendar_evento(
+    titulo: str,
+    dt_inicio: date,
+    dt_fim: Optional[date] = None,
+    descricao: str = "",
+    local: str = "",
+) -> str:
+    """
+    Gera link oficial direto (`calendar.google.com/calendar/render?action=TEMPLATE`)
+    para adicionar uma etapa ao Google Agenda em 1 clique, sem depender de OAuth
+    ou de tempo de resposta do servidor gratuito.
+    """
+    import urllib.parse
+
+    fim_efetivo = dt_fim if (dt_fim and dt_fim >= dt_inicio) else dt_inicio
+    # Para eventos de dia inteiro, o Google Calendar exige data final exclusiva (+1 dia)
+    datas_param = (
+        f"{dt_inicio.strftime('%Y%m%d')}/"
+        f"{(fim_efetivo + timedelta(days=1)).strftime('%Y%m%d')}"
+    )
+    params = {
+        "action": "TEMPLATE",
+        "text": titulo,
+        "dates": datas_param,
+        "details": descricao.strip(),
+    }
+    if local:
+        params["location"] = local
+    return "https://calendar.google.com/calendar/render?" + urllib.parse.urlencode(params)
+
+
+def enriquecer_cronograma_para_agenda(concurso: dict[str, Any]) -> list[dict[str, Any]]:
+    """
+    Devolve a lista completa de etapas de um concurso enriquecida com links
+    diretos de 1 clique para o Google Agenda (`google_calendar_url`).
+    """
+    sigla = str(concurso.get("sigla") or "").strip()
+    orgao = str(concurso.get("orgao") or "Concurso")
+    prefixo = sigla or orgao
+    local = (
+        "Rio Branco / Acre (AC)"
+        if concurso.get("prova_no_acre")
+        else ", ".join(concurso.get("estados_abrangencia") or [])
+    )
+    link_edital = concurso.get("link_edital") or ""
+
+    bruto = list(concurso.get("cronograma_detalhado") or [])
+    saida: list[dict[str, Any]] = []
+
+    for item in bruto:
+        if not isinstance(item, dict) or not item.get("evento"):
+            continue
+        copia = dict(item)
+        d1 = parse_data_segura(copia.get("data_inicio"))
+        d2 = parse_data_segura(copia.get("data_fim")) or d1
+        if d1:
+            desc = (
+                f"{copia.get('descricao') or ''}\n"
+                f"Órgão: {orgao}\n"
+                f"Banca: {concurso.get('banca') or 'A definir'}\n"
+                f"Edital: {link_edital}"
+            ).strip()
+            copia["google_calendar_url"] = gerar_link_google_calendar_evento(
+                titulo=f"[{prefixo}] {copia['evento']}",
+                dt_inicio=d1,
+                dt_fim=d2,
+                descricao=desc,
+                local=local,
+            )
+        else:
+            copia["google_calendar_url"] = None
+        saida.append(copia)
+
+    return saida
+
+
+def gerar_ics_concurso_individual(
+    concurso: dict[str, Any],
+    nivel_interesse: str = "ESTUDANDO",
+    alerta_colisao: Optional[str] = None,
+) -> bytes:
+    """Gera um arquivo `.ics` completo contendo todas as etapas verificadas de um único concurso."""
+    envelope = [
+        {
+            "concurso_id": concurso.get("id"),
+            "nivel_interesse": nivel_interesse,
+            "alerta_colisao": alerta_colisao,
+            "concursos": concurso,
+        }
+    ]
+    return gerar_feed_ics_meus_concursos(envelope)

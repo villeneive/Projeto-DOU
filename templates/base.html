@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="pt-BR" class="h-full scroll-smooth">
+<html lang="pt-BR" class="h-full">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>{% block title %}Radar DOU &amp; Gestor de Concursos{% endblock %}</title>
-    <meta name="description" content="Plataforma inteligente de monitoramento diário do Diário Oficial da União (DOU), Radar Acre, gestão pessoal de estudos, detecção de colisão de provas e sincronização automática com Google Agenda.">
+    <title>{% block title %}Radar DOU — Concursos &amp; Agenda{% endblock %}</title>
+    <meta name="description" content="Acompanhamento enxuto de concursos abertos, Diário Oficial da União, destaque Acre, cronograma completo verificado por IA, Google Agenda e alertas no Telegram.">
 
-    <!-- PWA & Instalação Mobile (Android Chrome / iOS Safari) -->
+    <!-- PWA Mobile -->
     <meta name="theme-color" content="#0f172a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,12 +17,11 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
 
-    <!-- Tipografia Editorial & Tabular (Plus Jakarta Sans + JetBrains Mono) -->
+    <!-- Tipografia única (Plus Jakarta Sans) com numerais tabulares nativos -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <!-- Tailwind CSS via CDN Oficial -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -30,40 +29,37 @@
                 extend: {
                     fontFamily: {
                         sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
-                        mono: ['"JetBrains Mono"', 'monospace'],
-                    },
-                    colors: {
-                        civic: {
-                            50: '#f0f5fa',
-                            100: '#e1ebf4',
-                            600: '#1d4ed8',
-                            700: '#1e3a8a',
-                            800: '#172554',
-                            900: '#0f172a',
-                        },
-                        acre: {
-                            50: '#ecfdf5',
-                            100: '#d1fae5',
-                            600: '#059669',
-                            700: '#047857',
-                            800: '#065f46',
-                        }
                     }
                 }
             }
         }
     </script>
 
-    <!-- Alpine.js para reatividade declarativa sem etapa de build -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 
     <style>
         [x-cloak] { display: none !important; }
+        html {
+            background-color: #f8fafc;
+            color: #0f172a;
+            caret-color: #047857;
+        }
         body {
             background-color: #f8fafc;
             color: #0f172a;
             font-feature-settings: "cv02", "cv03", "cv04", "cv11";
             -webkit-tap-highlight-color: transparent;
+        }
+        ::selection {
+            background-color: #d1fae5;
+            color: #064e3b;
+        }
+        :focus-visible {
+            outline: 2px solid #047857;
+            outline-offset: 2px;
+        }
+        a {
+            text-underline-offset: 3px;
         }
         .tabular-nums {
             font-variant-numeric: tabular-nums;
@@ -74,25 +70,26 @@
         .safe-top {
             padding-top: env(safe-area-inset-top);
         }
-        /* Barra de rolagem discreta em painéis internos */
-        .thin-scroll::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
         }
-        .thin-scroll::-webkit-scrollbar-track {
+        ::-webkit-scrollbar-track {
             background: #f1f5f9;
         }
-        .thin-scroll::-webkit-scrollbar-thumb {
+        ::-webkit-scrollbar-thumb {
             background: #cbd5e1;
             border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
         }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
-<body class="min-h-full flex flex-col antialiased selection:bg-emerald-100 selection:text-emerald-900">
+<body class="min-h-full flex flex-col font-sans antialiased">
     {% block body %}{% endblock %}
 
-    <!-- Registro do Service Worker PWA -->
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {

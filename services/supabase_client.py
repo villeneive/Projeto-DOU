@@ -390,6 +390,27 @@ class SupabaseService:
         )
         return resp.data[0], False, mudancas
 
+    def atualizar_cronograma_concurso(
+        self,
+        concurso_id: str,
+        cronograma_detalhado: list[dict[str, Any]],
+    ) -> Optional[dict[str, Any]]:
+        """Atualiza o cronograma completo auditado pela IA ao programar um concurso."""
+        if not self.is_configured:
+            return None
+        resp = (
+            self.client.table("concursos")
+            .update(
+                {
+                    "cronograma_detalhado": cronograma_detalhado,
+                    "atualizado_em": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+            .eq("id", concurso_id)
+            .execute()
+        )
+        return resp.data[0] if resp.data else None
+
     def listar_concursos(
         self,
         busca: Optional[str] = None,

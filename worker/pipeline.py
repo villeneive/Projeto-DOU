@@ -1,21 +1,14 @@
 """
 Orquestrador do Worker Diário (`worker/pipeline.py`).
 
-Fluxo completo de execução:
-1. Coleta publicações das Seções 1, 2 e 3 do DOU na Imprensa Nacional e pré-filtra via Regex.
-2. Analisa os textos filtrados via `gemini-2.5-flash` com Structured Outputs (Pydantic).
-3. Salva a edição em `edicoes_dou` (apenas URL oficial `in.gov.br` e resumo, zero PDF Storage).
-4. Faz upsert inteligente em `concursos` e registra histórico em `movimentacoes_concurso`.
-5. Se um concurso atualizado pertencer a `meus_concursos`:
-   - Reexecuta o detector de colisão de datas entre todos os `meus_concursos`;
-   - Atualiza `alerta_colisao` no banco;
-   - Gera notificação urgente no sistema web (`notificacoes_sistema`) e dispara WhatsApp imediato via CallMeBot.
-6. Gera alertas do `RADAR_ACRE` e `DIARIO_NOVO` e envia o resumo consolidado diário via CallMeBot.
-
-Uso via CLI:
-    python -m worker.pipeline
-    python -m worker.pipeline --data 2026-12-11
-    python -m worker.pipeline --data 2026-12-11 --dry-run
+Fluxo completo:
+1. Coleta publicações do DOU via portal oficial `pesquisa.in.gov.br` (com recuo
+   automático para o último dia útil em fins de semana/feriados) e analisa com Gemini 2.5 Flash.
+2. Coleta concursos atualmente abertos e em andamento no Brasil, Região Norte e Acre
+   (`OpenConcursosCollector`) com cronograma completo.
+3. Persiste em `edicoes_dou`, `concursos` (upsert inteligente preservando etapas) e `movimentacoes_concurso`.
+4. Recalcula colisões de datas nos concursos programados (`meus_concursos`) e dispara
+   alertas internos + notificações via **Telegram Bot API**.
 """
 
 from __future__ import annotations
@@ -29,10 +22,15 @@ from typing import Any, Optional
 from dotenv import load_dotenv
 
 from services.calendar_service import detectar_colisoes_datas
+from services.demo_store import (
+    obter_concursos_verificados_atuais,
+    obter_edicoes_dou_verificadas,
+)
 from services.supabase_client import SupabaseService, get_supabase_service
-from services.whatsapp_service import WhatsAppService
-from worker.dou_collector import DOUCollector
+from services.telegram_service import TelegramService
+from worker.dou_collector import DOUCollector, ultimo_dia_util
 from worker.gemini_analyzer import GeminiDOUAnalyzer
+from worker.open_concursos_collector import OpenConcursosCollector
 
 load_dotenv()
 
@@ -43,98 +41,142 @@ logging.basicConfig(
 logger = logging.getLogger("worker.pipeline")
 
 
+def semear_base_verificada_se_vazia(db: SupabaseService) -> int:
+    """
+    Caso o banco Supabase esteja recém-criado (0 concursos), popula imediatamente
+    com as edições reais verificadas do DOU e concursos abertos/em andamento atuais.
+    """
+    if not db.is_configured:
+        return 0
+    existentes = db.listar_concursos(limite=1)
+    if existentes:
+        return 0
+
+    logger.info("Banco Supabase vazio detectado: populando base inicial verificada...")
+    mapa_edicoes: dict[str, str] = {}
+    for ed in obter_edicoes_dou_verificadas():
+        salva = db.upsert_edicao_dou(
+            data_publicacao=ed["data_publicacao"],
+            edicao=ed["edicao"],
+            url_pdf_completo=ed["url_pdf_completo"],
+            resumo_geral_dia=ed["resumo_geral_dia"],
+        )
+        mapa_edicoes[ed["id"]] = salva["id"]
+
+    inseridos = 0
+    for conc in obter_concursos_verificados_atuais():
+        ed_id_real = mapa_edicoes.get(conc.get("edicao_id", ""))
+        salvo, _, _ = db.upsert_concurso_inteligente(edicao_id=ed_id_real, dados=conc)
+        resumo = (conc.get("dados_completos") or {}).get("ultimo_resumo_ia") or conc["orgao"]
+        db.registrar_movimentacao(
+            concurso_id=str(salvo["id"]),
+            edicao_id=ed_id_real,
+            tipo="NOVO_EDITAL" if conc["status"] == "INSCRICOES_ABERTAS" else "RESULTADO",
+            data_movimentacao="2026-12-11",
+            resumo_ia=resumo,
+        )
+        inseridos += 1
+
+    return inseridos
+
+
 def executar_pipeline_diario(
     data_alvo: Optional[date] = None,
     dry_run: bool = False,
+    incluir_abertos: bool = True,
     db: Optional[SupabaseService] = None,
     collector: Optional[DOUCollector] = None,
+    open_collector: Optional[OpenConcursosCollector] = None,
     analyzer: Optional[GeminiDOUAnalyzer] = None,
-    whatsapp: Optional[WhatsAppService] = None,
+    telegram: Optional[TelegramService] = None,
 ) -> dict[str, Any]:
-    """
-    Executa o ciclo diário completo de monitoramento do DOU.
-    Retorna um dicionário de telemetria com os contadores e resultados da execução.
-    """
-    alvo = data_alvo or date.today()
-    data_br = alvo.strftime("%d/%m/%Y")
+    """Executa o ciclo completo de sincronização do DOU + Concursos Abertos + Telegram."""
+    alvo = ultimo_dia_util(data_alvo or date.today())
 
     db_svc = db or get_supabase_service()
     collector_svc = collector or DOUCollector()
+    open_collector_svc = open_collector or OpenConcursosCollector()
     analyzer_svc = analyzer or GeminiDOUAnalyzer()
-    whatsapp_svc = whatsapp or WhatsAppService()
+    telegram_svc = telegram or TelegramService()
 
-    logger.info("============================================================")
-    logger.info("Iniciando Pipeline Radar DOU - Data alvo: %s (dry_run=%s)", alvo.isoformat(), dry_run)
-    logger.info("============================================================")
+    logger.info("Iniciando sincronização Radar DOU (data útil=%s, dry_run=%s)", alvo.isoformat(), dry_run)
 
-    # 1. Coleta e Pré-filtragem Regex nas Seções 1, 2 e 3
+    # 1. Coleta oficial do DOU
     coleta = collector_svc.coletar_edicao_do_dia(data_alvo=alvo, incluir_extras=True)
+    data_efetiva = coleta.data_publicacao
+    data_br = data_efetiva.strftime("%d/%m/%Y")
 
-    # Em fins de semana/feriados sem nenhuma publicação no DOU
-    if coleta.total_materias_inspecionadas == 0 and not coleta.materias_filtradas:
-        logger.info(
-            "Nenhuma edição publicada no portal da Imprensa Nacional em %s (fim de semana ou feriado).",
-            data_br,
-        )
-        return {
-            "status": "SEM_EDICAO",
-            "data_publicacao": alvo.isoformat(),
-            "materias_inspecionadas": 0,
-            "materias_filtradas": 0,
-            "concursos_processados": 0,
-        }
-
-    # 2. Extração Estruturada com Gemini 2.5 Flash
-    if coleta.materias_filtradas:
-        resumo_geral_dia, concursos_extraidos = analyzer_svc.analisar_materias_do_dia(
-            data_publicacao=alvo,
+    # 2. Análise via Gemini 2.5 Flash das páginas filtradas do DOU
+    concursos_extraidos: list[dict[str, Any]] = []
+    if coleta.materias_filtradas and getattr(analyzer_svc, "is_configured", True):
+        resumo_geral_dia, concursos_dou = analyzer_svc.analisar_materias_do_dia(
+            data_publicacao=data_efetiva,
             materias=coleta.materias_filtradas,
+        )
+        concursos_extraidos.extend(concursos_dou)
+    elif coleta.materias_filtradas:
+        resumo_geral_dia = (
+            f"Edição {coleta.edicao} do DOU de {data_br} verificada "
+            f"({len(coleta.materias_filtradas)} página(s) oficial(is) com atos de concursos). "
+            f"Configure GEMINI_API_KEY para extração detalhada automática."
         )
     else:
         resumo_geral_dia = (
-            f"Edição {coleta.edicao} do DOU de {data_br} verificada "
-            f"({coleta.total_materias_inspecionadas} atos inspecionados): "
-            f"nenhuma publicação de concurso público encontrada hoje."
+            f"Edição {coleta.edicao} do DOU de {data_br} verificada na Imprensa Nacional."
         )
-        concursos_extraidos = []
+
+    # 3. Coleta complementar de Concursos Já Abertos e Em Andamento (Nacional + Norte/Acre)
+    if incluir_abertos and open_collector is not False:
+        try:
+            ativos = (
+                open_collector_svc.coletar_concursos_abertos_e_em_andamento(alvo)
+                if open_collector is not None or collector is None
+                else []
+            )
+            concursos_extraidos.extend(ativos)
+        except Exception as exc:
+            logger.warning("Coleta complementar de concursos abertos falhou: %s", exc)
 
     if dry_run:
-        logger.info("[DRY-RUN] Resumo do dia: %s", resumo_geral_dia)
-        logger.info("[DRY-RUN] Concursos extraídos pela IA: %d", len(concursos_extraidos))
-        whatsapp_svc.enviar_resumo_diario_dou(
+        telegram_svc.enviar_resumo_diario_dou(
             data_publicacao=data_br,
             edicao=coleta.edicao,
             resumo_geral=resumo_geral_dia,
             url_pdf_completo=coleta.url_pdf_completo,
             atualizacoes_meus=[],
-            radar_acre=[
-                c for c in concursos_extraidos if c.get("tem_vaga_acre") or c.get("prova_no_acre")
-            ],
+            radar_acre=[c for c in concursos_extraidos if c.get("tem_vaga_acre") or c.get("prova_no_acre")],
             principais_nacionais=concursos_extraidos,
             dry_run=True,
         )
         return {
             "status": "DRY_RUN_CONCLUIDO",
-            "data_publicacao": alvo.isoformat(),
+            "data_publicacao": data_efetiva.isoformat(),
             "edicao": coleta.edicao,
             "url_pdf_completo": coleta.url_pdf_completo,
             "materias_inspecionadas": coleta.total_materias_inspecionadas,
             "materias_filtradas": len(coleta.materias_filtradas),
             "concursos_processados": len(concursos_extraidos),
             "resumo_geral_dia": resumo_geral_dia,
-            "concursos": concursos_extraidos,
         }
 
-    # 3. Persistência da Edição do DOU (apenas metadados + URL oficial in.gov.br)
+    if coleta.total_materias_inspecionadas == 0 and not concursos_extraidos:
+        return {
+            "status": "SEM_EDICAO",
+            "data_publicacao": data_efetiva.isoformat(),
+            "materias_inspecionadas": 0,
+            "materias_filtradas": 0,
+            "concursos_processados": 0,
+        }
+
+    # 4. Salva metadados da edição do DOU
     edicao_salva = db_svc.upsert_edicao_dou(
-        data_publicacao=alvo,
+        data_publicacao=data_efetiva,
         edicao=coleta.edicao,
         url_pdf_completo=coleta.url_pdf_completo,
         resumo_geral_dia=resumo_geral_dia,
     )
     edicao_id = edicao_salva["id"]
 
-    # Carrega mapa atual de `meus_concursos` para resposta imediata a retificações
     meus_atuais = db_svc.listar_meus_concursos()
     ids_meus_concursos = {str(m["concurso_id"]) for m in meus_atuais if m.get("concurso_id")}
 
@@ -143,21 +185,21 @@ def executar_pipeline_diario(
     principais_nacionais: list[dict[str, Any]] = []
     novas_movimentacoes_criadas = 0
 
-    # 4. Upsert de cada Concurso + Registro de Movimentação + Gatilhos de Alerta
+    # 5. Upsert dos concursos + Movimentações + Gatilhos de Colisão e Telegram
     for item_ia in concursos_extraidos:
         concurso_salvo, criado_agora, mudancas = db_svc.upsert_concurso_inteligente(
             edicao_id=edicao_id,
             dados=item_ia,
         )
         concurso_id = str(concurso_salvo["id"])
-        tipo_mov = item_ia["tipo_movimentacao"]
-        resumo_mov = item_ia["resumo_ia"]
+        tipo_mov = item_ia.get("tipo_movimentacao") or "NOVO_EDITAL"
+        resumo_mov = item_ia.get("resumo_ia") or concurso_salvo["orgao"]
 
         _, mov_nova = db_svc.registrar_movimentacao(
             concurso_id=concurso_id,
             edicao_id=edicao_id,
             tipo=tipo_mov,
-            data_movimentacao=alvo,
+            data_movimentacao=data_efetiva,
             resumo_ia=resumo_mov,
         )
         if mov_nova:
@@ -172,22 +214,14 @@ def executar_pipeline_diario(
                 sigla_ou_orgao = concurso_salvo.get("sigla") or concurso_salvo["orgao"]
                 db_svc.criar_notificacao(
                     tipo="RADAR_ACRE",
-                    titulo=f"Radar Acre: {sigla_ou_orgao} ({tipo_mov})",
+                    titulo=f"Acre: {sigla_ou_orgao} ({tipo_mov})",
                     mensagem=resumo_mov,
                     link_referencia=concurso_salvo.get("link_edital"),
                 )
 
         principais_nacionais.append(concurso_salvo)
 
-        # 5. Tratamento Especial para Concursos Monitorados em `meus_concursos`
         if concurso_id in ids_meus_concursos and mov_nova:
-            logger.info(
-                "Detectada atualização em concurso monitorado pelo usuário: %s (%s)",
-                concurso_salvo.get("orgao"),
-                tipo_mov,
-            )
-
-            # Recalcula colisões entre TODOS os concursos de `meus_concursos` com as novas datas
             meus_recarregados = db_svc.listar_meus_concursos()
             resultado_colisoes = detectar_colisoes_datas(meus_recarregados)
             db_svc.atualizar_alertas_colisao_em_lote(
@@ -208,13 +242,12 @@ def executar_pipeline_diario(
             if alerta_colisao_deste:
                 db_svc.criar_notificacao(
                     tipo="COLISAO_DATAS",
-                    titulo=f"Colisão de Datas Detectada: {sigla_txt}",
+                    titulo=f"Colisão de Datas: {sigla_txt}",
                     mensagem=alerta_colisao_deste,
                     link_referencia=concurso_salvo.get("link_edital"),
                 )
 
-            # Disparo imediato de alerta urgente no WhatsApp via CallMeBot
-            whatsapp_svc.enviar_alerta_urgente_meu_concurso(
+            telegram_svc.enviar_alerta_urgente_meu_concurso(
                 concurso=concurso_salvo,
                 tipo_movimentacao=tipo_mov,
                 resumo_ia=resumo_mov,
@@ -234,22 +267,19 @@ def executar_pipeline_diario(
                 }
             )
 
-    # Garante sincronia de colisões mesmo quando não houve retificação específica
     if ids_meus_concursos and not atualizacoes_meus_hoje:
         meus_finais = db_svc.listar_meus_concursos()
         res_col = detectar_colisoes_datas(meus_finais)
         db_svc.atualizar_alertas_colisao_em_lote(res_col.alertas_por_concurso)
 
-    # 6. Notificação Interna do Resumo Diário + Boletim Consolidado no WhatsApp
     if novas_movimentacoes_criadas > 0 or not coleta.materias_filtradas:
         db_svc.criar_notificacao(
             tipo="DIARIO_NOVO",
-            titulo=f"DOU Processado ({data_br} - {coleta.edicao})",
+            titulo=f"DOU Processado ({data_br})",
             mensagem=resumo_geral_dia,
             link_referencia=coleta.url_pdf_completo,
         )
-
-        whatsapp_svc.enviar_resumo_diario_dou(
+        telegram_svc.enviar_resumo_diario_dou(
             data_publicacao=data_br,
             edicao=coleta.edicao,
             resumo_geral=resumo_geral_dia,
@@ -259,15 +289,10 @@ def executar_pipeline_diario(
             principais_nacionais=principais_nacionais,
             dry_run=False,
         )
-    else:
-        logger.info(
-            "Nenhuma movimentação inédita em relação à execução anterior do dia %s; evitando reenvio duplicado no WhatsApp.",
-            data_br,
-        )
 
-    relatorio = {
+    return {
         "status": "SUCESSO",
-        "data_publicacao": alvo.isoformat(),
+        "data_publicacao": data_efetiva.isoformat(),
         "edicao": coleta.edicao,
         "edicao_id": edicao_id,
         "url_pdf_completo": coleta.url_pdf_completo,
@@ -278,8 +303,6 @@ def executar_pipeline_diario(
         "atualizacoes_meus_concursos": len(atualizacoes_meus_hoje),
         "destaques_radar_acre": len(destaques_radar_acre),
     }
-    logger.info("Pipeline finalizado com sucesso: %s", relatorio)
-    return relatorio
 
 
 def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -290,12 +313,12 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--data",
         type=str,
         default=None,
-        help="Data alvo no formato YYYY-MM-DD (padrão: data de hoje).",
+        help="Data alvo no formato YYYY-MM-DD (padrão: último dia útil).",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Executa coleta e IA sem gravar no Supabase ou disparar WhatsApp real.",
+        help="Executa coleta e IA sem gravar no Supabase ou enviar Telegram real.",
     )
     return parser.parse_args(argv)
 
@@ -311,7 +334,10 @@ def main() -> int:
             return 2
 
     try:
-        executar_pipeline_diario(data_alvo=data_alvo, dry_run=args.dry_run)
+        db = get_supabase_service()
+        if not args.dry_run and db.is_configured:
+            semear_base_verificada_se_vazia(db)
+        executar_pipeline_diario(data_alvo=data_alvo, dry_run=args.dry_run, db=db)
         return 0
     except Exception as exc:
         logger.exception("Erro fatal durante execução do pipeline DOU: %s", exc)

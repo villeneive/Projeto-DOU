@@ -1,27 +1,26 @@
 """
-Coletor Oficial do Diário Oficial da União (DOU - Seções 1, 2 e 3) e Pré-Filtro Regex.
+Coletor Oficial do Diário Oficial da União (DOU - Seções 1, 2 e 3) via `pesquisa.in.gov.br`.
 
-Regras de Arquitetura e Economia:
-1. ZERO upload de PDFs no Supabase Storage: salva apenas links diretos oficiais do
-   portal da Imprensa Nacional (`in.gov.br`).
-2. Leitura de PDF via PyMuPDF (`fitz`) ocorre estritamente em memória RAM (`BytesIO`),
-   descartando os bytes imediatamente após extrair o texto relevante.
-3. Pré-filtragem rigorosa via Regex antes de acionar o Gemini 2.5 Flash para reduzir
-   consumo de tokens em mais de 95%.
+Atualizado para a arquitetura oficial vigente da Imprensa Nacional:
+1. Consulta textual direta nas Seções 1, 2 e 3 (`POST /imprensa/core/consulta.action`)
+   com recuo automático para o último dia útil caso executado em fim de semana/feriado.
+2. Download seletivo apenas das páginas certificadas ICP-Brasil (`INPDFViewer`)
+   que contenham atos de concursos públicos, lendo o PDF estritamente em memória RAM
+   via PyMuPDF (`fitz`) — ZERO upload no Supabase Storage.
+3. Pré-filtragem Regex local para descartar ruídos antes do envio ao Gemini 2.5 Flash.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Optional
 
 try:
-    import pymupdf as fitz  # PyMuPDF moderno sem warning de depreciação
+    import pymupdf as fitz
 except ImportError:  # pragma: no cover
     import fitz  # type: ignore[no-redef]
 import httpx
@@ -32,10 +31,30 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-IN_BASE_URL = "https://www.in.gov.br"
-LEITURA_JORNAL_URL = f"{IN_BASE_URL}/leiturajornal"
-MATERIA_WEB_URL = f"{IN_BASE_URL}/web/dou/-/"
-PDF_VIEWER_OFICIAL_URL = "https://pesquisa.in.gov.br/imprensa/jsp/visualiza/index.jsp"
+PESQUISA_BASE_URL = "https://pesquisa.in.gov.br/imprensa"
+CONSULTA_ACTION_URL = f"{PESQUISA_BASE_URL}/core/consulta.action"
+PDF_VIEWER_PAGE_URL = f"{PESQUISA_BASE_URL}/jsp/visualiza/index.jsp"
+PDF_STREAM_URL = f"{PESQUISA_BASE_URL}/servlet/INPDFViewer"
+
+# Códigos oficiais dos cadernos do DOU no sistema SGPUB / Imprensa Nacional (Seções 1, 2, 3 e Extras)
+TODOS_JORNAIS_DOU = (
+    "1,1000,1010,1020,515,521,522,531,535,536,523,532,"
+    "2,2000,529,525,"
+    "3,3000,3020,1040,526,530,"
+    "600,601,602,603,604,605,606,607,608,609,610,611,612,613,614,615,"
+    "616,617,618,619,620,621,622,623,624,625,626,627,628,629,630,631,"
+    "632,633,634,635,636,637,638,639,640,641,642,643,644,645,646,647,"
+    "648,649,650,651,652,653,654,655,656,657,658,659,660,661,662,663,"
+    "664,665,666,667,668,669,670,671,672,673,674,675,676,677,701,702"
+)
+
+TERMOS_BUSCA_DOU = (
+    '"edital de abertura" "concurso público"',
+    '"retificação" "concurso público"',
+    '"comissão organizadora" "concurso público"',
+    '"homologação" "concurso público"',
+    '"autoriza a realização de concurso"',
+)
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -45,14 +64,6 @@ DEFAULT_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.7,en;q=0.6",
 }
-
-# Seções oficiais do DOU: Ordinárias (do1, do2, do3) e Extras (do1e, do2e, do3e)
-SECOES_ORDINARIAS = ("do1", "do2", "do3")
-SECOES_EXTRAS = ("do1e", "do2e", "do3e")
-
-# =============================================================================
-# EXPRESSÕES REGULARES DE PRÉ-FILTRAGEM (ECONOMIA DE TOKENS ANTES DA IA)
-# =============================================================================
 
 REGEX_POSITIVO_CONCURSO = re.compile(
     r"("
@@ -71,7 +82,6 @@ REGEX_POSITIVO_CONCURSO = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
-# Ruídos frequentes no DOU que não representam certames públicos de ingresso
 REGEX_RUIDO_DESCARTAR = re.compile(
     r"("
     r"\bconcurso\s+de\s+(?:progn[óo]sticos|monografias|redação|fotografia|arte|frases|remo[çc][ãa]o)\b|"
@@ -85,7 +95,6 @@ REGEX_RUIDO_DESCARTAR = re.compile(
     re.IGNORECASE,
 )
 
-# Detector prévio de relevância geográfica para o Acre e Região Norte
 REGEX_INDICIO_ACRE = re.compile(
     r"("
     r"\bacre\b|"
@@ -97,7 +106,8 @@ REGEX_INDICIO_ACRE = re.compile(
     r"\bbrasil[ée]ia\b|"
     r"\bepitaciol[âa]ndia\b|"
     r"\bxapuri\b|"
-    r"\bufac\b|\bifac\b|\btj[-\s]?ac\b|\bmp[-\s]?ac\b|\btce[-\s]?ac\b|\btre[-\s]?ac\b|"
+    r"\bpl[áa]cido\s+de\s+castro\b|"
+    r"\bufac\b|\bifac\b|\bpcac\b|\bpc[-\s]?ac\b|\btj[-\s]?ac\b|\bmp[-\s]?ac\b|\btce[-\s]?ac\b|\btre[-\s]?ac\b|"
     r"(?:[/,\s\-\(])AC(?:[/,\s\-\)\.])|"
     r"\bregi[ãa]o\s+norte\b|"
     r"\btodas\s+as\s+capitais\b|"
@@ -110,7 +120,7 @@ REGEX_INDICIO_ACRE = re.compile(
 
 @dataclass
 class MateriaDOU:
-    """Representa uma publicação do DOU aprovada pelo pré-filtro Regex."""
+    """Publicação oficial do DOU aprovada pelo pré-filtro Regex."""
 
     secao: str
     edicao_extra: bool
@@ -125,22 +135,34 @@ class MateriaDOU:
 
 @dataclass
 class ColetaDiariaDOU:
-    """Pacote consolidado de todas as matérias filtradas do DOU em uma data."""
+    """Pacote consolidado das matérias filtradas do DOU em uma data."""
 
     data_publicacao: date
-    edicao: str  # 'Ordinária', 'Extra' ou 'Ordinária e Extra'
+    edicao: str
     url_pdf_completo: str
     total_materias_inspecionadas: int = 0
     materias_filtradas: list[MateriaDOU] = field(default_factory=list)
 
 
-def construir_url_pdf_oficial_dou(data_alvo: date, jornal_codigo: str = "530") -> str:
-    """
-    Gera a URL oficial direta do visualizador/PDF certificado da Imprensa Nacional
-    (padrão Seção 3 = jornal 530, Seção 1 = 515, Seção 2 = 529).
-    """
-    data_br = data_alvo.strftime("%d/%m/%Y")
-    return f"{PDF_VIEWER_OFICIAL_URL}?data={data_br}&jornal={jornal_codigo}&pagina=1"
+def ultimo_dia_util(referencia: Optional[date] = None) -> date:
+    """Ajusta sábados e domingos para a sexta-feira imediatamente anterior."""
+    alvo = referencia or date.today()
+    while alvo.weekday() >= 5:  # 5 = sábado, 6 = domingo
+        alvo -= timedelta(days=1)
+    return alvo
+
+
+def construir_url_pdf_oficial_dou(
+    data_alvo: date,
+    jornal_codigo: str = "530",
+    pagina: int = 1,
+) -> str:
+    """Gera a URL oficial direta do PDF certificado na Imprensa Nacional (`pesquisa.in.gov.br`)."""
+    data_br = ultimo_dia_util(data_alvo).strftime("%d/%m/%Y")
+    return (
+        f"{PDF_STREAM_URL}?jornal={jornal_codigo}"
+        f"&pagina={pagina}&data={data_br}&captchafield=firstAccess"
+    )
 
 
 def texto_passa_prefiltro_concurso(
@@ -149,16 +171,12 @@ def texto_passa_prefiltro_concurso(
     orgao: str,
     conteudo: str,
 ) -> bool:
-    """
-    Aplica o pré-filtro Regex combinando cabeçalho e corpo da matéria.
-    Descarta ruídos administrativos antes de enviar tokens para a API Gemini.
-    """
+    """Aplica o pré-filtro Regex para aprovar apenas matérias de concursos públicos."""
     bloco = f"{tipo_ato} | {orgao} | {titulo}\n{conteudo}"
 
     if not REGEX_POSITIVO_CONCURSO.search(bloco):
         return False
 
-    # Se contiver padrão explícito de ruído e NÃO for abertura/retificação/comissão clara, descarta
     if REGEX_RUIDO_DESCARTAR.search(bloco):
         if not re.search(
             r"\b(edital\s+de\s+abertura|comiss[ãa]o\s+organizadora|banca\s+organizadora)\b",
@@ -167,7 +185,6 @@ def texto_passa_prefiltro_concurso(
         ):
             return False
 
-    # Evita pregões comuns de compras que apenas mencionam "processo seletivo" fora de contexto
     if re.search(r"\bpreg[ãa]o\s+eletr[ôo]nico\b", bloco, re.IGNORECASE):
         if not re.search(
             r"\b(concurso\s+p[úu]blico|banca\s+organizadora|organiza[çc][ãa]o\s+de\s+concurso)\b",
@@ -184,35 +201,30 @@ def detectar_indicio_geografico_acre(texto: str) -> bool:
     return bool(REGEX_INDICIO_ACRE.search(texto))
 
 
-def limpar_html_texto(html_ou_texto: str, limite_chars: int = 12000) -> str:
-    """Remove tags HTML, normaliza espaços e limita tamanho máximo por matéria."""
-    if not html_ou_texto:
-        return ""
-    soup = BeautifulSoup(html_ou_texto, "html.parser")
-    for tag_inutil in soup(["script", "style", "noscript", "header", "footer", "nav"]):
-        tag_inutil.decompose()
-    texto = soup.get_text(separator="\n")
-    linhas = [re.sub(r"[ \t]+", " ", ln).strip() for ln in texto.splitlines()]
-    texto_compacto = "\n".join(ln for ln in linhas if ln)
-    if len(texto_compacto) > limite_chars:
-        # Preserva início (cabeçalho, cargos, vagas, salários) e final (cronograma e assinaturas)
-        meio = limite_chars // 2
-        texto_compacto = (
-            texto_compacto[:meio]
-            + "\n\n[... TRECHO INTERMEDIÁRIO OMITIDO PARA ECONOMIA DE TOKENS ...]\n\n"
-            + texto_compacto[-meio:]
-        )
-    return texto_compacto
+def extrair_janela_relevante_pagina(texto_pagina: str, max_chars: int = 7500) -> str:
+    """
+    Como uma página do DOU contém múltiplas colunas/atos, recorta a janela
+    centrada nas ocorrências de concursos/editais para economizar tokens da IA.
+    """
+    limpo = re.sub(r"[ \t]+", " ", texto_pagina).strip()
+    if len(limpo) <= max_chars:
+        return limpo
+
+    match = REGEX_POSITIVO_CONCURSO.search(limpo)
+    if not match:
+        return limpo[:max_chars]
+
+    centro = match.start()
+    inicio = max(0, centro - 1800)
+    fim = min(len(limpo), inicio + max_chars)
+    return limpo[inicio:fim]
 
 
 def extrair_texto_pdf_bytes_em_memoria(
     pdf_bytes: bytes,
     filtrar_paginas_concurso: bool = True,
 ) -> str:
-    """
-    Extrai texto de um PDF oficial diretamente na memória RAM usando PyMuPDF (`fitz`).
-    Nenhum arquivo temporário ou objeto no Supabase Storage é criado.
-    """
+    """Extrai texto de um PDF oficial diretamente em memória RAM usando PyMuPDF (`fitz`)."""
     if not pdf_bytes:
         return ""
 
@@ -230,16 +242,16 @@ def extrair_texto_pdf_bytes_em_memoria(
 
 
 class DOUCollector:
-    """Coletor resiliente das Seções 1, 2 e 3 do Diário Oficial da União (`in.gov.br`)."""
+    """Coletor oficial das Seções 1, 2 e 3 do DOU via `pesquisa.in.gov.br` + PyMuPDF em RAM."""
 
     def __init__(
         self,
         timeout: Optional[float] = None,
         max_materias: Optional[int] = None,
     ) -> None:
-        self.timeout = timeout or float(os.getenv("DOU_HTTP_TIMEOUT", "35"))
+        self.timeout = timeout or float(os.getenv("DOU_HTTP_TIMEOUT", "30"))
         self.max_materias = max_materias or int(
-            os.getenv("DOU_MAX_MATERIAS_POR_EXECUCAO", "60")
+            os.getenv("DOU_MAX_MATERIAS_POR_EXECUCAO", "25")
         )
 
     def coletar_edicao_do_dia(
@@ -248,120 +260,104 @@ class DOUCollector:
         incluir_extras: bool = True,
     ) -> ColetaDiariaDOU:
         """
-        Percorre as Seções 1, 2 e 3 (ordinárias e extras) do DOU na data alvo,
-        baixa o texto integral apenas das matérias candidatas e aplica o pré-filtro Regex.
+        Consulta o portal oficial de pesquisa da Imprensa Nacional na data útil alvo
+        (recuando automaticamente caso seja fim de semana/feriado sem edição) e extrai
+        em memória o texto certificado das páginas do DOU que contêm editais/concursos.
         """
-        alvo = data_alvo or date.today()
-        data_param = alvo.strftime("%d-%m-%Y")
-        url_pdf_completo = construir_url_pdf_oficial_dou(alvo, jornal_codigo="530")
-
-        secoes = list(SECOES_ORDINARIAS)
-        if incluir_extras:
-            secoes.extend(SECOES_EXTRAS)
-
-        encontrou_ordinaria = False
-        encontrou_extra = False
-        total_inspecionadas = 0
-        materias_aprovadas: list[MateriaDOU] = []
-        urls_vistas: set[str] = set()
+        alvo_inicial = ultimo_dia_util(data_alvo or date.today())
 
         with httpx.Client(
             headers=DEFAULT_HEADERS,
             timeout=self.timeout,
             follow_redirects=True,
         ) as client:
-            # Tenta descobrir link direto do PDF completo caso publicado na capa do portal
-            link_pdf_descoberto = self._descobrir_url_pdf_completo(client, alvo)
-            if link_pdf_descoberto:
-                url_pdf_completo = link_pdf_descoberto
+            # Tenta a data útil alvo e, se for feriado nacional sem DOU, recua até 3 dias úteis
+            for tentativa_recuo in range(4):
+                candidata = ultimo_dia_util(alvo_inicial - timedelta(days=tentativa_recuo))
+                coleta = self._coletar_data_especifica(client, candidata)
+                if coleta.total_materias_inspecionadas > 0 or data_alvo is not None:
+                    return coleta
 
-            for secao in secoes:
-                if len(materias_aprovadas) >= self.max_materias:
-                    logger.info(
-                        "Limite de %d matérias filtradas atingido para proteção de cota.",
-                        self.max_materias,
-                    )
-                    break
+        return ColetaDiariaDOU(
+            data_publicacao=alvo_inicial,
+            edicao="Ordinária",
+            url_pdf_completo=construir_url_pdf_oficial_dou(alvo_inicial),
+            total_materias_inspecionadas=0,
+            materias_filtradas=[],
+        )
 
-                eh_extra = secao.endswith("e")
-                itens_indice = self._buscar_indice_secao(client, data_param, secao)
-                if not itens_indice:
-                    continue
+    def _coletar_data_especifica(
+        self,
+        client: httpx.Client,
+        alvo: date,
+    ) -> ColetaDiariaDOU:
+        dt_curta = alvo.strftime("%d/%m")
+        ano_str = str(alvo.year)
+        url_pdf_capa = construir_url_pdf_oficial_dou(alvo, jornal_codigo="530", pagina=1)
 
-                if eh_extra:
+        paginas_candidatas: dict[tuple[str, str], dict[str, Any]] = {}
+        encontrou_ordinaria = False
+        encontrou_extra = False
+
+        # Verifica se há edição publicada na data consultando termos-chave de concursos
+        for termo in TERMOS_BUSCA_DOU:
+            if len(paginas_candidatas) >= self.max_materias:
+                break
+            resultados = self._executar_consulta_pesquisa_in(
+                client=client,
+                termo=termo,
+                dt_inicio=dt_curta,
+                dt_fim=dt_curta,
+                ano=ano_str,
+            )
+            for item in resultados:
+                chave = (item["jornal"], item["pagina"])
+                if chave not in paginas_candidatas:
+                    paginas_candidatas[chave] = item
+                if item["eh_extra"]:
                     encontrou_extra = True
                 else:
                     encontrou_ordinaria = True
 
-                total_inspecionadas += len(itens_indice)
-                logger.info(
-                    "DOU %s [%s]: %d matérias listadas no índice.",
-                    data_param,
-                    secao.upper(),
-                    len(itens_indice),
+        # Caso nenhum termo específico tenha retornado na data, verifica se a capa da Seção 3 existe
+        total_inspecionadas = len(paginas_candidatas)
+        if total_inspecionadas == 0:
+            existe_edicao = self._verificar_existencia_caderno(client, alvo)
+            if existe_edicao:
+                total_inspecionadas = 1
+                encontrou_ordinaria = True
+
+        materias_aprovadas: list[MateriaDOU] = []
+        for (jornal, pagina), meta in list(paginas_candidatas.items())[: self.max_materias]:
+            url_pdf_pag = construir_url_pdf_oficial_dou(
+                alvo, jornal_codigo=jornal, pagina=int(pagina)
+            )
+            texto_pag = self._baixar_texto_pagina_pdf_em_ram(
+                client, url_pdf_pag, fallback_snippet=meta["trecho"]
+            )
+            texto_recortado = extrair_janela_relevante_pagina(texto_pag)
+
+            if not texto_passa_prefiltro_concurso(
+                titulo=meta["titulo"],
+                tipo_ato="Publicação DOU",
+                orgao=meta["secao_rotulo"],
+                conteudo=texto_recortado,
+            ):
+                continue
+
+            materias_aprovadas.append(
+                MateriaDOU(
+                    secao=meta["secao_codigo"],
+                    edicao_extra=meta["eh_extra"],
+                    orgao_hierarquia=meta["secao_rotulo"],
+                    tipo_ato="Publicação Oficial DOU",
+                    titulo=meta["titulo"],
+                    url_materia=url_pdf_pag,
+                    url_pdf_pagina=url_pdf_pag,
+                    texto_limpo=texto_recortado,
+                    indicio_acre=detectar_indicio_geografico_acre(texto_recortado),
                 )
-
-                for item in itens_indice:
-                    if len(materias_aprovadas) >= self.max_materias:
-                        break
-
-                    url_materia = item["url_materia"]
-                    if url_materia in urls_vistas:
-                        continue
-
-                    titulo = item.get("titulo", "")
-                    tipo_ato = item.get("tipo_ato", "")
-                    orgao = item.get("orgao", "")
-                    resumo_previo = item.get("resumo_previo", "")
-
-                    # Triagem rápida no sumário/título antes de requisitar a página completa
-                    cabecalho_combinado = f"{tipo_ato} {orgao} {titulo} {resumo_previo}"
-                    eh_candidato_forte = texto_passa_prefiltro_concurso(
-                        titulo, tipo_ato, orgao, resumo_previo
-                    )
-                    eh_edital_generico = bool(
-                        re.search(
-                            r"\b(edital|retifica[çc][ãa]o|concurso|seletivo|comiss[ãa]o)\b",
-                            cabecalho_combinado,
-                            re.IGNORECASE,
-                        )
-                    )
-
-                    if not (eh_candidato_forte or eh_edital_generico):
-                        continue
-
-                    urls_vistas.add(url_materia)
-
-                    # Busca o conteúdo completo da matéria em in.gov.br
-                    texto_completo, url_pdf_pag = self._baixar_texto_integral_materia(
-                        client,
-                        url_materia,
-                        fallback_texto=resumo_previo,
-                        fallback_pdf=item.get("url_pdf_pagina"),
-                    )
-
-                    if not texto_passa_prefiltro_concurso(
-                        titulo, tipo_ato, orgao, texto_completo
-                    ):
-                        continue
-
-                    indicio_ac = detectar_indicio_geografico_acre(
-                        f"{orgao}\n{titulo}\n{texto_completo}"
-                    )
-
-                    materias_aprovadas.append(
-                        MateriaDOU(
-                            secao=secao.upper(),
-                            edicao_extra=eh_extra,
-                            orgao_hierarquia=orgao,
-                            tipo_ato=tipo_ato,
-                            titulo=titulo,
-                            url_materia=url_materia,
-                            url_pdf_pagina=url_pdf_pag,
-                            texto_limpo=texto_completo,
-                            indicio_acre=indicio_ac,
-                        )
-                    )
+            )
 
         if encontrou_ordinaria and encontrou_extra:
             tipo_edicao = "Ordinária e Extra"
@@ -371,8 +367,9 @@ class DOUCollector:
             tipo_edicao = "Ordinária"
 
         logger.info(
-            "Coleta DOU (%s) concluída: %d inspecionadas -> %d aprovadas pelo pré-filtro Regex.",
+            "DOU %s (%s): %d páginas relevantes inspecionadas -> %d aprovadas.",
             alvo.isoformat(),
+            tipo_edicao,
             total_inspecionadas,
             len(materias_aprovadas),
         )
@@ -380,172 +377,102 @@ class DOUCollector:
         return ColetaDiariaDOU(
             data_publicacao=alvo,
             edicao=tipo_edicao,
-            url_pdf_completo=url_pdf_completo,
+            url_pdf_completo=url_pdf_capa,
             total_materias_inspecionadas=total_inspecionadas,
             materias_filtradas=materias_aprovadas,
         )
 
-    def _descobrir_url_pdf_completo(
-        self, client: httpx.Client, data_alvo: date
-    ) -> Optional[str]:
-        """
-        Verifica se a página de leitura do jornal expõe link direto para o caderno PDF
-        completo em `in.gov.br`; caso contrário utiliza a URL certificada `pesquisa.in.gov.br`.
-        """
-        data_param = data_alvo.strftime("%d-%m-%Y")
-        try:
-            resp = client.get(
-                LEITURA_JORNAL_URL,
-                params={"data": data_param, "secao": "do3"},
-            )
-            if resp.status_code != 200:
-                return None
-            soup = BeautifulSoup(resp.text, "html.parser")
-            for link in soup.find_all("a", href=True):
-                href = str(link["href"]).strip()
-                if "in.gov.br" in href and (
-                    href.lower().endswith(".pdf") or "INPDFViewer" in href or "visualiza/index.jsp" in href
-                ):
-                    return href if href.startswith("http") else f"{IN_BASE_URL}{href}"
-        except httpx.HTTPError:
-            return None
-        return None
-
-    def _buscar_indice_secao(
+    def _executar_consulta_pesquisa_in(
         self,
         client: httpx.Client,
-        data_dd_mm_yyyy: str,
-        secao: str,
+        termo: str,
+        dt_inicio: str,
+        dt_fim: str,
+        ano: str,
     ) -> list[dict[str, Any]]:
-        """
-        Extrai a lista de matérias do portal `in.gov.br/leiturajornal`.
-        Suporta tanto o JSON estruturado embutido pelo Liferay (`<script id="params">`)
-        quanto fallback via parsing HTML direto dos cards de matérias.
-        """
+        """Executa busca oficial no `pesquisa.in.gov.br/imprensa/core/consulta.action`."""
         try:
-            resp = client.get(
-                LEITURA_JORNAL_URL,
-                params={"data": data_dd_mm_yyyy, "secao": secao},
+            resp = client.post(
+                CONSULTA_ACTION_URL,
+                data={
+                    "edicao.txtPesquisa": termo,
+                    "edicao.jornal_hidden": TODOS_JORNAIS_DOU,
+                    "edicao.jornal": TODOS_JORNAIS_DOU,
+                    "edicao.fonetica": "null",
+                    "edicao.dtInicio": dt_inicio,
+                    "edicao.dtFim": dt_fim,
+                    "edicao.ano": ano,
+                },
             )
             if resp.status_code != 200:
-                logger.warning(
-                    "Status HTTP %s ao consultar seção %s (%s).",
-                    resp.status_code,
-                    secao,
-                    data_dd_mm_yyyy,
-                )
                 return []
         except httpx.HTTPError as exc:
-            logger.error("Erro HTTP ao acessar DOU seção %s: %s", secao, exc)
+            logger.warning("Falha de rede em consulta.action (%s): %s", termo, exc)
             return []
 
         soup = BeautifulSoup(resp.text, "html.parser")
-        itens: list[dict[str, Any]] = []
+        achados: list[dict[str, Any]] = []
 
-        # Estratégia 1: JSON estruturado do portal Liferay (<script id="params" type="application/json">)
-        script_params = soup.find("script", {"id": "params"})
-        if script_params and script_params.string:
-            try:
-                dados_json = json.loads(script_params.string)
-                json_array = dados_json.get("jsonArray") or []
-                for reg in json_array:
-                    url_title = reg.get("urlTitle")
-                    if not url_title:
-                        continue
-                    hierarquia = reg.get("hierarchyStr") or " / ".join(
-                        reg.get("hierarchyList") or []
-                    )
-                    pdf_page = reg.get("pdfPage")
-                    itens.append(
-                        {
-                            "titulo": str(reg.get("title") or "").strip(),
-                            "tipo_ato": str(reg.get("artType") or "").strip(),
-                            "orgao": str(hierarquia).strip(),
-                            "resumo_previo": limpar_html_texto(
-                                str(reg.get("content") or ""), limite_chars=1500
-                            ),
-                            "url_materia": f"{MATERIA_WEB_URL}{url_title}",
-                            "url_pdf_pagina": str(pdf_page) if pdf_page else None,
-                        }
-                    )
-                if itens:
-                    return itens
-            except (json.JSONDecodeError, TypeError) as exc:
-                logger.debug("Falha ao decodificar script#params (%s), tentando HTML.", exc)
-
-        # Estratégia 2: Fallback HTML direto caso o portal renderize âncoras /web/dou/-/
-        for link in soup.select('a[href*="/web/dou/-/"]'):
-            href = str(link.get("href") or "").strip()
-            if not href:
+        for link in soup.select('a[href*="visualiza/index.jsp"]'):
+            href = str(link.get("href") or "")
+            m_jornal = re.search(r"jornal=(\d+)", href)
+            m_pag = re.search(r"pagina=(\d+)", href)
+            if not (m_jornal and m_pag):
                 continue
-            url_completa = href if href.startswith("http") else f"{IN_BASE_URL}{href}"
+
+            jornal = m_jornal.group(1)
+            pagina = m_pag.group(1)
             titulo = link.get_text(" ", strip=True)
-            container = link.find_parent(["li", "article", "div"])
-            resumo = container.get_text(" ", strip=True) if container else ""
-            itens.append(
+            tr = link.find_parent("tr")
+            trecho = tr.get_text(" ", strip=True) if tr else titulo
+
+            eh_extra = "extra" in titulo.lower() or int(jornal) >= 600
+            if "seção 1" in titulo.lower() or jornal == "515":
+                secao_cod = "DO1"
+            elif "seção 2" in titulo.lower() or jornal == "529":
+                secao_cod = "DO2"
+            else:
+                secao_cod = "DO3"
+
+            achados.append(
                 {
+                    "jornal": jornal,
+                    "pagina": pagina,
                     "titulo": titulo,
-                    "tipo_ato": "Publicação DOU",
-                    "orgao": "",
-                    "resumo_previo": resumo[:1200],
-                    "url_materia": url_completa,
-                    "url_pdf_pagina": None,
+                    "trecho": trecho,
+                    "secao_codigo": secao_cod,
+                    "secao_rotulo": f"{titulo} (Pág. {pagina})",
+                    "eh_extra": eh_extra,
                 }
             )
 
-        return itens
+        return achados
 
-    def _baixar_texto_integral_materia(
-        self,
-        client: httpx.Client,
-        url_materia: str,
-        fallback_texto: str = "",
-        fallback_pdf: Optional[str] = None,
-    ) -> tuple[str, Optional[str]]:
-        """
-        Acessa a página individual da matéria no DOU para extrair o texto integral
-        (`.texto-dou`) e o link oficial da versão certificada em PDF.
-        Caso a URL aponte diretamente para um PDF em `in.gov.br`, extrai em RAM com PyMuPDF.
-        """
+    @staticmethod
+    def _verificar_existencia_caderno(client: httpx.Client, alvo: date) -> bool:
+        """Confirma se houve publicação de DOU na data verificando a página 1 da Seção 3."""
+        url = construir_url_pdf_oficial_dou(alvo, jornal_codigo="530", pagina=1)
         try:
-            resp = client.get(url_materia)
-            if resp.status_code != 200:
-                return fallback_texto, fallback_pdf
+            resp = client.get(url)
+            return resp.status_code == 200 and resp.content[:4] == b"%PDF"
+        except httpx.HTTPError:
+            return False
 
-            content_type = resp.headers.get("content-type", "").lower()
-            if "application/pdf" in content_type or url_materia.lower().endswith(".pdf"):
-                texto_pdf = extrair_texto_pdf_bytes_em_memoria(
+    @staticmethod
+    def _baixar_texto_pagina_pdf_em_ram(
+        client: httpx.Client,
+        url_pdf: str,
+        fallback_snippet: str = "",
+    ) -> str:
+        """Baixa 1 página certificada do DOU em RAM, extrai o texto via PyMuPDF e descarta os bytes."""
+        try:
+            resp = client.get(url_pdf)
+            if resp.status_code == 200 and resp.content[:4] == b"%PDF":
+                texto = extrair_texto_pdf_bytes_em_memoria(
                     resp.content, filtrar_paginas_concurso=False
                 )
-                return limpar_html_texto(texto_pdf) or fallback_texto, url_materia
-
-            soup = BeautifulSoup(resp.text, "html.parser")
-
-            # Localiza link oficial da Versão Certificada (PDF Imprensa Nacional)
-            url_pdf_certificado = fallback_pdf
-            link_pdf = soup.select_one(
-                'a[href*="pesquisa.in.gov.br"], a[href*="INPDFViewer"], a#versao-certificada'
-            )
-            if link_pdf and link_pdf.get("href"):
-                href_pdf = str(link_pdf["href"]).strip()
-                url_pdf_certificado = (
-                    href_pdf if href_pdf.startswith("http") else f"{IN_BASE_URL}{href_pdf}"
-                )
-
-            # Extrai corpo oficial da publicação
-            corpo = (
-                soup.select_one("div.texto-dou")
-                or soup.select_one("article#materia")
-                or soup.select_one("div.dou-body")
-            )
-            if corpo:
-                cabecalho_orgao = soup.select_one("p.identifica, span.orgao-dou-data")
-                prefixo = cabecalho_orgao.get_text(" ", strip=True) + "\n" if cabecalho_orgao else ""
-                texto_limpo = limpar_html_texto(prefixo + str(corpo))
-                if texto_limpo:
-                    return texto_limpo, url_pdf_certificado
-
-            return limpar_html_texto(resp.text) or fallback_texto, url_pdf_certificado
+                if texto.strip():
+                    return texto
         except Exception as exc:
-            logger.warning("Falha ao obter matéria integral %s: %s", url_materia, exc)
-            return fallback_texto, fallback_pdf
+            logger.debug("Fallback para snippet em %s: %s", url_pdf, exc)
+        return fallback_snippet
