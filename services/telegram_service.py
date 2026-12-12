@@ -90,31 +90,61 @@ class TelegramService:
             and self.chat_id != "0"
         )
 
+    def descobrir_chat_id_com_diagnostico(self) -> tuple[Optional[str], Optional[str]]:
+        """
+        Consulta `getUpdates` do bot para descobrir o `chat_id` e retorna
+        também o motivo legível caso a API do Telegram recuse o token ou não haja mensagens.
+        """
+        if not self.has_token:
+            return None, "Token do bot inválido. Informe o token completo gerado pelo @BotFather."
+        url = f"{TELEGRAM_API_BASE}/bot{self.bot_token}/getUpdates"
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                resp = client.get(url, params={"limit": 20})
+                if resp.status_code in (401, 404):
+                    return (
+                        None,
+                        "Token do bot recusado pelo Telegram (HTTP "
+                        f"{resp.status_code}). Confira no @BotFather se o token foi copiado por inteiro e sem duplicação.",
+                    )
+                if resp.status_code == 409:
+                    return (
+                        None,
+                        "Este bot possui um webhook ativo impedindo a leitura automática. Informe seu Chat ID manualmente (use @userinfobot no Telegram).",
+                    )
+                if resp.status_code != 200:
+                    return None, f"Erro HTTP {resp.status_code} ao consultar a API do Telegram."
+                dados = resp.json()
+                resultados = dados.get("result") or []
+                for item in reversed(resultados):
+                    msg = (
+                        item.get("message")
+                        or item.get("edited_message")
+                        or item.get("channel_post")
+                        or item.get("my_chat_member")
+                        or {}
+                    )
+                    chat = msg.get("chat") or {}
+                    cid = chat.get("id")
+                    if cid is not None:
+                        self.chat_id = str(cid)
+                        return self.chat_id, None
+                return (
+                    None,
+                    "O Telegram não encontrou nenhuma mensagem recebida por este bot. "
+                    "Confira se você abriu o bot certo (pelo link t.me/... do @BotFather), enviou /start e tente novamente.",
+                )
+        except Exception as exc:
+            logger.warning("Não foi possível autodescobrir TELEGRAM_CHAT_ID: %s", exc)
+            return None, "Falha de rede ao consultar o Telegram. Tente novamente em instantes."
+
     def descobrir_chat_id(self) -> Optional[str]:
         """
         Consulta `getUpdates` do bot para descobrir automaticamente o `chat_id`
         da última conversa iniciada pelo usuário (basta ter enviado `/start` ao bot).
         """
-        if not self.has_token:
-            return None
-        url = f"{TELEGRAM_API_BASE}/bot{self.bot_token}/getUpdates"
-        try:
-            with httpx.Client(timeout=self.timeout) as client:
-                resp = client.get(url, params={"limit": 10})
-                if resp.status_code != 200:
-                    return None
-                dados = resp.json()
-                resultados = dados.get("result") or []
-                for item in reversed(resultados):
-                    msg = item.get("message") or item.get("channel_post") or {}
-                    chat = msg.get("chat") or {}
-                    cid = chat.get("id")
-                    if cid is not None:
-                        self.chat_id = str(cid)
-                        return self.chat_id
-        except Exception as exc:
-            logger.warning("Não foi possível autodescobrir TELEGRAM_CHAT_ID: %s", exc)
-        return None
+        cid, _ = self.descobrir_chat_id_com_diagnostico()
+        return cid
 
     def enviar_mensagem(self, texto_html: str, dry_run: bool = False) -> bool:
         """Envia mensagem formatada em HTML para o chat configurado no Telegram."""

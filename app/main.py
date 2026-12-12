@@ -1078,11 +1078,12 @@ def api_testar_telegram(payload: Optional[TestarTelegramRequest] = None) -> dict
         )
 
     if not tg.chat_id:
-        descoberto = tg.descobrir_chat_id()
+        descoberto, erro_diag = tg.descobrir_chat_id_com_diagnostico()
         if not descoberto:
             raise HTTPException(
                 status_code=400,
-                detail="Envie primeiro uma mensagem '/start' para o seu bot no Telegram e clique em Testar novamente.",
+                detail=erro_diag
+                or "Envie primeiro uma mensagem '/start' para o seu bot no Telegram e clique em Testar novamente.",
             )
 
     ok = tg.enviar_mensagem(
