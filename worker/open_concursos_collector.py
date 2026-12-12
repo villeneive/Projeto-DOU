@@ -25,6 +25,23 @@ FONTES_CONCURSOS_ATIVOS = (
     ("NORTE", "https://www.pciconcursos.com.br/concursos/norte/"),
 )
 
+FONTES_CONCURSOS_PREVISTOS = (
+    ("AC", "https://www.acheconcursos.com.br/concursos-acre"),
+    ("NACIONAL", "https://www.acheconcursos.com.br/concursos-previstos"),
+)
+
+SIGLAS_PADRONIZADAS = {
+    "PCAC": "PC-AC",
+    "TJAC": "TJ-AC",
+    "MPAC": "MP-AC",
+    "TCEAC": "TCE-AC",
+    "TREAC": "TRE-AC",
+    "DPEAC": "DPE-AC",
+    "CRMAC": "CRM-AC",
+    "CGEAC": "CGE-AC",
+    "PMAC": "PM-AC",
+}
+
 MESES_PT = {
     "janeiro": 1,
     "fevereiro": 2,
@@ -49,6 +66,7 @@ BANCAS_CONHECIDAS = (
     "Fundação Carlos Chagas",
     "Cesgranrio",
     "IDECAN",
+    "IDIB",
     "IBFC",
     "Instituto Avalia",
     "Instituto AOCP",
@@ -59,6 +77,14 @@ BANCAS_CONHECIDAS = (
     "FADESP",
     " FGV ",
 )
+
+
+def _padronizar_sigla(sigla: Optional[str]) -> Optional[str]:
+    if not sigla:
+        return None
+    limpa = sigla.strip().upper()
+    compacta = re.sub(r"[^A-Z0-9]", "", limpa)
+    return SIGLAS_PADRONIZADAS.get(compacta, limpa)
 
 
 def _converter_data_extenso_ou_br(texto: str) -> Optional[str]:
@@ -276,7 +302,7 @@ class OpenConcursosCollector:
         if " - " in titulo_card:
             partes = titulo_card.split(" - ", 1)
             if len(partes[0].strip()) <= 14:
-                sigla = partes[0].strip().upper()
+                sigla = _padronizar_sigla(partes[0])
                 orgao = partes[1].strip()
 
         uf_raw = (
@@ -434,3 +460,152 @@ class OpenConcursosCollector:
             },
             "resumo_ia": resumo,
         }
+
+    def coletar_concursos_previstos(
+        self,
+        data_referencia: Optional[date] = None,
+        limite_por_fonte: int = 8,
+    ) -> list[dict[str, Any]]:
+        """Coleta concursos previstos, autorizados, com comissão formada ou banca definida."""
+        hoje = data_referencia or date.today()
+        previstos: list[dict[str, Any]] = []
+        urls_vistas: set[str] = set()
+
+        regex_previsto = re.compile(
+            r"\b(comiss[ãa]o|banca|autorizad[oa]|previst[oa]|edital\s+(?:em\s+breve|pode\s+sair|iminente)|contratad[oa]|pode\s+abrir)\b",
+            re.IGNORECASE,
+        )
+
+        with httpx.Client(
+            headers=DEFAULT_HEADERS,
+            timeout=self.timeout,
+            follow_redirects=True,
+        ) as client:
+            for escopo_uf, url_fonte in FONTES_CONCURSOS_PREVISTOS:
+                try:
+                    resp = client.get(url_fonte)
+                    if resp.status_code != 200:
+                        continue
+                except httpx.HTTPError as exc:
+                    logger.warning("Erro ao consultar previstos %s: %s", url_fonte, exc)
+                    continue
+
+                soup = BeautifulSoup(resp.text, "html.parser")
+                cont = 0
+                for a in soup.select("main a[href*='/noticias/concurso-'], article a[href*='/noticias/concurso-'], li a[href*='/noticias/concurso-'], h2 a[href*='/noticias/concurso-'], h3 a[href*='/noticias/concurso-']"):
+                    if cont >= limite_por_fonte:
+                        break
+                    manchete = a.get_text(" ", strip=True)
+                    href = str(a.get("href") or "").strip()
+                    if not manchete or len(manchete) < 18 or not regex_previsto.search(manchete):
+                        continue
+                    if href.startswith("/"):
+                        href = "https://www.acheconcursos.com.br" + href
+                    if href in urls_vistas:
+                        continue
+                    urls_vistas.add(href)
+
+                    item_prev = self._extrair_previsto_de_manchete(
+                        manchete=manchete,
+                        url_noticia=href,
+                        escopo_uf=escopo_uf,
+                        hoje=hoje,
+                    )
+                    if item_prev:
+                        previstos.append(item_prev)
+                        cont += 1
+
+        logger.info("Coleta de previstos finalizada: %d concursos previstos/autorizados.", len(previstos))
+        return previstos
+
+    def _extrair_previsto_de_manchete(
+        self,
+        manchete: str,
+        url_noticia: str,
+        escopo_uf: str,
+        hoje: date,
+    ) -> Optional[dict[str, Any]]:
+        limpa = re.sub(r"^Concursos?:\s*", "", manchete, flags=re.IGNORECASE).strip()
+        if "," in limpa and "abrem inscrições" in limpa.lower():
+            return None
+
+        m_org = re.match(
+            r"^(?:Concurso\s+(?:da|do|de)?\s*)?([A-ZÀ-Ú0-9][A-Za-zÀ-ú0-9\-\s/\(\)]{2,65}?)(?:\s+202[678]|\s*[:—\-]\s*|\s+(?:forma|tem|define|terá|pode|é\s+contratad|autoriza))",
+            manchete,
+            re.IGNORECASE,
+        )
+        nome_bruto = (m_org.group(1) if m_org else limpa.split(":")[0]).strip(" -:")
+        if len(nome_bruto) < 3:
+            return None
+
+        m_sigla = re.search(r"\b([A-Z]{2,8}(?:-[A-Z]{2})?)\b", nome_bruto)
+        sigla = _padronizar_sigla(m_sigla.group(1)) if m_sigla else None
+
+        banca: Optional[str] = None
+        for b_nome in BANCAS_CONHECIDAS:
+            if re.search(rf"\b{re.escape(b_nome.strip())}\b", manchete, re.IGNORECASE):
+                banca = f"{b_nome.strip()} (Definida)"
+                break
+
+        eh_autorizado = bool(re.search(r"\b(autorizad[oa]|banca|contratad[oa])\b", manchete, re.IGNORECASE))
+        status = "AUTORIZADO" if eh_autorizado else "PREVISTO"
+        tipo_mov = "AUTORIZACAO" if eh_autorizado else "COMISSAO_FORMADA"
+
+        if banca:
+            fase = f"Banca Definida: {banca.replace(' (Definida)', '')}"
+        elif "comissão" in manchete.lower() or "comissao" in manchete.lower():
+            fase = "Comissão Organizadora Formada"
+        elif eh_autorizado:
+            fase = "Concurso Autorizado"
+        else:
+            fase = "Edital Previsto"
+
+        m_vagas = re.search(r"(\d[\d\.]*)\s*vagas?", manchete, re.IGNORECASE)
+        vagas = int(m_vagas.group(1).replace(".", "")) if m_vagas else 0
+        salario = _parse_moeda_br(manchete)
+        if not salario:
+            m_mil = re.search(r"R\$\s*(\d+(?:,\d+)?)\s*mil", manchete, re.IGNORECASE)
+            if m_mil:
+                salario = float(m_mil.group(1).replace(",", ".")) * 1000.0
+
+        tem_ac = escopo_uf == "AC" or detectar_indicio_geografico_acre(manchete)
+        ufs = ["AC"] if tem_ac else (["NACIONAL"] if escopo_uf == "NACIONAL" else [])
+        m_uf = re.search(r"[-/\s](AC|AL|AM|AP|BA|CE|DF|ES|GO|MA|MG|MS|MT|PA|PB|PE|PI|PR|RJ|RN|RO|RR|RS|SC|SE|SP|TO)\b", nome_bruto)
+        if m_uf and m_uf.group(1) not in ufs:
+            ufs = [m_uf.group(1)]
+
+        return {
+            "orgao": nome_bruto,
+            "sigla": sigla,
+            "banca": banca or f"Em definição ({fase})",
+            "status": status,
+            "tipo_movimentacao": tipo_mov,
+            "tem_vaga_acre": tem_ac,
+            "prova_no_acre": tem_ac,
+            "estados_abrangencia": ufs,
+            "vagas_totais": vagas,
+            "salario_min": salario,
+            "salario_max": salario,
+            "escolaridade": "Nível Médio / Superior",
+            "data_inicio_inscricao": None,
+            "data_fim_inscricao": None,
+            "data_isencao": None,
+            "data_prova": None,
+            "link_edital": url_noticia,
+            "cronograma_detalhado": [
+                {
+                    "evento": fase,
+                    "data_inicio": hoje.isoformat(),
+                    "data_fim": hoje.isoformat(),
+                    "descricao": manchete,
+                }
+            ],
+            "dados_completos": {
+                "fase_atual": fase,
+                "fonte_coleta": "PORTAL_CONCURSOS_PREVISTOS",
+                "ultimo_tipo_movimentacao": tipo_mov,
+                "ultimo_resumo_ia": manchete,
+            },
+            "resumo_ia": manchete,
+        }
+

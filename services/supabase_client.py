@@ -220,7 +220,7 @@ class SupabaseService:
     ) -> Optional[dict[str, Any]]:
         """
         Localiza um concurso já registrado no banco por chave única normalizada,
-        sigla+órgão ou nome exato do órgão para evitar duplicidade em retificações.
+        sigla+órgão (incluindo variações com/sem hífen como PCAC vs PC-AC) ou nome do órgão.
         """
         chave = gerar_chave_unica_concurso(orgao, sigla)
 
@@ -247,23 +247,33 @@ class SupabaseService:
         if resp_orgao.data:
             return resp_orgao.data[0]
 
-        # 3. Busca por sigla caso a sigla seja específica (>= 3 caracteres)
-        if sigla and len(sigla.strip()) >= 3:
-            resp_sigla = (
-                self.client.table("concursos")
-                .select("*")
-                .ilike("sigla", sigla.strip())
-                .order("atualizado_em", desc=True)
-                .limit(5)
-                .execute()
-            )
-            slug_alvo = normalizar_slug(orgao)
-            for candidato in resp_sigla.data or []:
+        # 3. Busca por sigla (incluindo variante com/sem hífen: PCAC <-> PC-AC)
+        if sigla and len(sigla.strip()) >= 2:
+            sigla_limpa = sigla.strip().upper()
+            sigla_compacta = re.sub(r"[^A-Z0-9]", "", sigla_limpa)
+            variantes = {sigla_limpa, sigla_compacta}
+            if len(sigla_compacta) >= 4 and sigla_compacta.endswith("AC") and "-" not in sigla_limpa:
+                variantes.add(f"{sigla_compacta[:-2]}-AC")
+
+            candidatos: list[dict[str, Any]] = []
+            for var in variantes:
+                r_var = (
+                    self.client.table("concursos")
+                    .select("*")
+                    .ilike("sigla", var)
+                    .order("atualizado_em", desc=True)
+                    .limit(5)
+                    .execute()
+                )
+                candidatos.extend(r_var.data or [])
+
+            slug_alvo = re.sub(r"-(pcac|sead-ac|ac)$", "", normalizar_slug(orgao))
+            for candidato in candidatos:
+                sigla_cand_comp = re.sub(r"[^A-Z0-9]", "", str(candidato.get("sigla") or "").upper())
                 slug_cand = normalizar_slug(candidato.get("orgao"))
-                if slug_alvo and slug_cand and (
-                    slug_alvo in slug_cand or slug_cand in slug_alvo
-                ):
-                    return candidato
+                if sigla_cand_comp and sigla_cand_comp == sigla_compacta and len(sigla_compacta) >= 3:
+                    if not slug_alvo or not slug_cand or slug_alvo[:18] in slug_cand or slug_cand[:18] in slug_alvo:
+                        return candidato
 
         return None
 
@@ -274,10 +284,7 @@ class SupabaseService:
     ) -> tuple[dict[str, Any], bool, list[str]]:
         """
         Insere novo concurso ou atualiza concurso existente preservando campos
-        anteriores que não vieram em publicações parciais (como retificações).
-
-        Retorna:
-            (registro_salvo, criado_agora, lista_de_mudancas_legiveis)
+        anteriores e blindando retificações contra regressão por notícias antigas de abertura.
         """
         orgao = (dados.get("orgao") or "").strip()
         sigla = (dados.get("sigla") or "").strip() or None
@@ -312,7 +319,20 @@ class SupabaseService:
             resp = self.client.table("concursos").insert(payload_novo).execute()
             return resp.data[0], True, ["Novo concurso registrado no Radar DOU"]
 
-        # Mesclagem inteligente com concurso já cadastrado
+        dados_antigos = dict(existente.get("dados_completos") or {})
+        dados_novos = dict(dados.get("dados_completos") or {})
+
+        # Blindagem de veracidade: card genérico de abertura não pode regredir edital já retificado
+        fonte_portal_abertura = (
+            dados_novos.get("fonte_coleta") == "PORTAL_CONCURSOS_ATIVOS"
+            and dados.get("tipo_movimentacao") != "RETIFICACAO"
+            and not dados_novos.get("verificado_rigoroso")
+        )
+        existente_retificado = (
+            dados_antigos.get("ultimo_tipo_movimentacao") == "RETIFICACAO"
+            or bool(dados_antigos.get("verificado_rigoroso"))
+        )
+
         campos_monitorados = {
             "status": "Status",
             "banca": "Banca organizadora",
@@ -325,11 +345,12 @@ class SupabaseService:
 
         payload_update: dict[str, Any] = {
             "edicao_id": edicao_id or existente.get("edicao_id"),
-            "chave_unica": existente.get("chave_unica") or chave_unica,
+            "chave_unica": chave_unica if dados_novos.get("verificado_rigoroso") else (existente.get("chave_unica") or chave_unica),
             "atualizado_em": datetime.now(timezone.utc).isoformat(),
         }
+        if dados_novos.get("verificado_rigoroso") and orgao:
+            payload_update["orgao"] = orgao
 
-        # Atualiza apenas campos não-nulos/válidos trazidos pela publicação atual
         campos_atualizaveis = [
             "sigla",
             "banca",
@@ -345,18 +366,27 @@ class SupabaseService:
             "link_edital",
         ]
 
+        campos_datas_prorrogaveis = {"data_fim_inscricao", "data_isencao", "data_prova"}
+
         for campo in campos_atualizaveis:
             novo_valor = dados.get(campo)
             valor_antigo = existente.get(campo)
-            if novo_valor is not None and novo_valor != "" and novo_valor != 0:
-                if str(novo_valor) != str(valor_antigo):
-                    if campo in campos_monitorados:
-                        rotulo = campos_monitorados[campo]
-                        ant_fmt = valor_antigo if valor_antigo not in (None, "") else "não definido"
-                        mudancas.append(f"{rotulo}: {ant_fmt} -> {novo_valor}")
-                    payload_update[campo] = novo_valor
+            if novo_valor is None or novo_valor == "" or novo_valor == 0:
+                continue
 
-        # Flags geográficas do Acre (preserva True caso já confirmado anteriormente)
+            if fonte_portal_abertura:
+                if campo in campos_datas_prorrogaveis and valor_antigo and str(novo_valor) < str(valor_antigo):
+                    continue
+                if existente_retificado and campo in ("link_edital", "sigla", "status", "data_prova", "data_fim_inscricao", "data_isencao"):
+                    continue
+
+            if str(novo_valor) != str(valor_antigo):
+                if campo in campos_monitorados:
+                    rotulo = campos_monitorados[campo]
+                    ant_fmt = valor_antigo if valor_antigo not in (None, "") else "não definido"
+                    mudancas.append(f"{rotulo}: {ant_fmt} -> {novo_valor}")
+                payload_update[campo] = novo_valor
+
         novo_vaga_ac = bool(existente.get("tem_vaga_acre")) or bool(dados.get("tem_vaga_acre"))
         novo_prova_ac = bool(existente.get("prova_no_acre")) or bool(dados.get("prova_no_acre"))
         if novo_vaga_ac != bool(existente.get("tem_vaga_acre")):
@@ -366,20 +396,27 @@ class SupabaseService:
         payload_update["tem_vaga_acre"] = novo_vaga_ac
         payload_update["prova_no_acre"] = novo_prova_ac
 
-        # União dos estados de abrangência
         ufs_atuais = set(existente.get("estados_abrangencia") or [])
         ufs_novas = set(dados.get("estados_abrangencia") or [])
         payload_update["estados_abrangencia"] = sorted(ufs_atuais | ufs_novas)
 
-        # Mesclagem de cronograma e dados completos JSONB
-        payload_update["cronograma_detalhado"] = mesclar_cronogramas(
-            existente.get("cronograma_detalhado"),
-            dados.get("cronograma_detalhado"),
-        )
+        if dados_novos.get("verificado_rigoroso") and dados.get("cronograma_detalhado"):
+            # Cronograma oficial retificado substitui datas antigas conflitantes
+            payload_update["cronograma_detalhado"] = list(dados["cronograma_detalhado"])
+        elif fonte_portal_abertura and existente_retificado:
+            payload_update["cronograma_detalhado"] = list(existente.get("cronograma_detalhado") or [])
+        else:
+            payload_update["cronograma_detalhado"] = mesclar_cronogramas(
+                existente.get("cronograma_detalhado"),
+                dados.get("cronograma_detalhado"),
+            )
 
-        dados_antigos = dict(existente.get("dados_completos") or {})
-        dados_novos = dict(dados.get("dados_completos") or {})
-        dados_antigos.update({k: v for k, v in dados_novos.items() if v is not None})
+        if fonte_portal_abertura and existente_retificado:
+            for k, v in dados_novos.items():
+                if v is not None and k not in ("ultimo_resumo_ia", "ultimo_tipo_movimentacao"):
+                    dados_antigos.setdefault(k, v)
+        else:
+            dados_antigos.update({k: v for k, v in dados_novos.items() if v is not None})
         payload_update["dados_completos"] = dados_antigos
 
         resp = (

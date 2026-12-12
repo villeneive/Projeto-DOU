@@ -377,12 +377,11 @@ def gerar_feed_ics_meus_concursos(
         sigla = str(concurso.get("sigla") or "").strip()
         rotulo = f"{sigla} - {orgao}" if sigla else orgao
         banca = concurso.get("banca") or "A definir"
-        link_edital = concurso.get("link_edital") or "https://www.in.gov.br/leiturajornal"
+        link_edital = concurso.get("link_edital") or "https://pesquisa.in.gov.br/imprensa"
         nivel = item.get("nivel_interesse") or "ACOMPANHANDO"
         notas = item.get("notas_pessoais") or ""
         alerta_colisao = item.get("alerta_colisao")
 
-        # Timestamp de última modificação para forçar refresh no Google Calendar após retificação
         atualizado_raw = concurso.get("atualizado_em")
         dt_mod = agora_utc
         if atualizado_raw:
@@ -399,12 +398,12 @@ def gerar_feed_ics_meus_concursos(
             f"Órgão: {orgao}\n"
             f"Banca: {banca}\n"
             f"Meu Status: {nivel}\n"
-            f"Edital / Publicação DOU: {link_edital}"
+            f"Edital / Publicação Oficial: {link_edital}"
         )
         if notas:
             rodape_descricao += f"\nNotas Pessoais: {notas}"
         if alerta_colisao:
-            rodape_descricao = f"⚠️ {alerta_colisao}\n\n" + rodape_descricao
+            rodape_descricao = f"ATENÇÃO — {alerta_colisao}\n\n" + rodape_descricao
 
         def criar_evento(
             sufixo_uid: str,
@@ -420,6 +419,8 @@ def gerar_feed_ics_meus_concursos(
             ev.add("dtstamp", agora_utc)
             ev.add("last-modified", dt_mod)
             ev.add("summary", titulo)
+            ev.add("status", "CONFIRMED")
+            ev.add("transp", "TRANSPARENT")
             # Em RFC 5545 para eventos de dia inteiro (VALUE=DATE), DTEND é exclusivo (+1 dia)
             ev.add("dtstart", dt_ini)
             ev.add("dtend", fim_efetivo + timedelta(days=1))
@@ -444,7 +445,7 @@ def gerar_feed_ics_meus_concursos(
         if dt_ini_insc:
             criar_evento(
                 sufixo_uid="inicio-inscricao",
-                titulo=f"🟢 [Início Inscrições] {sigla or orgao}",
+                titulo=f"[Início Inscrições] {sigla or orgao}",
                 dt_ini=dt_ini_insc,
                 detalhe_extra=f"Abertura do período de inscrições para {rotulo}.",
                 alarmes_dias=(1,),
@@ -454,9 +455,9 @@ def gerar_feed_ics_meus_concursos(
         if dt_fim_insc:
             criar_evento(
                 sufixo_uid="fim-inscricao",
-                titulo=f"⏰ [Último Dia Inscrição] {sigla or orgao}",
+                titulo=f"[Último Dia Inscrição] {sigla or orgao}",
                 dt_ini=dt_fim_insc,
-                detalhe_extra=f"Encerramento das inscrições para {rotulo}. Verifique pagamento da GRU/boleto!",
+                detalhe_extra=f"Encerramento das inscrições para {rotulo}. Verifique pagamento da GRU/boleto.",
                 alarmes_dias=(2, 1),
             )
 
@@ -465,7 +466,7 @@ def gerar_feed_ics_meus_concursos(
         if dt_isencao:
             criar_evento(
                 sufixo_uid="isencao",
-                titulo=f"📝 [Isenção de Taxa] {sigla or orgao}",
+                titulo=f"[Isenção de Taxa] {sigla or orgao}",
                 dt_ini=dt_isencao,
                 detalhe_extra=f"Prazo de solicitação de isenção de taxa de inscrição para {rotulo}.",
                 alarmes_dias=(1,),
@@ -474,7 +475,7 @@ def gerar_feed_ics_meus_concursos(
         # 4. Data Principal da Prova
         dt_prova = parse_data_segura(concurso.get("data_prova"))
         if dt_prova:
-            prefixo_prova = "🚨 [PROVA - COLISÃO!] " if alerta_colisao else "🎯 [PROVA] "
+            prefixo_prova = "[PROVA - COLISÃO] " if alerta_colisao else "[PROVA] "
             criar_evento(
                 sufixo_uid="data-prova-principal",
                 titulo=f"{prefixo_prova}{sigla or orgao}",
@@ -489,7 +490,7 @@ def gerar_feed_ics_meus_concursos(
         }
         cronograma = concurso.get("cronograma_detalhado") or []
         if isinstance(cronograma, list):
-            for idx, marco in enumerate(cronograma):
+            for marco in cronograma:
                 if not isinstance(marco, dict):
                     continue
                 nome_evento = str(marco.get("evento") or "").strip()
@@ -497,15 +498,48 @@ def gerar_feed_ics_meus_concursos(
                 if not nome_evento or not dt_m_ini:
                     continue
                 dt_m_fim = parse_data_segura(marco.get("data_fim")) or dt_m_ini
+                if dt_m_fim < dt_m_ini:
+                    dt_m_fim = dt_m_ini
 
-                # Evita duplicar exatamente os 4 marcos canônicos já emitidos acima
+                # Evita duplicar os 4 marcos canônicos já emitidos acima
                 if dt_m_ini == dt_m_fim and dt_m_ini in datas_principais:
                     nome_low = nome_evento.lower()
                     if any(
                         p in nome_low
-                        for p in ("prova objetiva", "início das inscri", "fim das inscri", "isenção", "isencao")
+                        for p in (
+                            "prova objetiva",
+                            "provas objetivas",
+                            "início das inscri",
+                            "fim das inscri",
+                            "encerramento das inscri",
+                            "último dia de inscri",
+                            "isenção",
+                            "isencao",
+                        )
                     ):
                         continue
+
+                # Janelas longas (> 5 dias, ex: 60 dias de inscrição) viram marcos pontuais de início/fim
+                if (dt_m_fim - dt_m_ini).days > 5:
+                    if dt_m_ini not in datas_principais:
+                        criar_evento(
+                            sufixo_uid=f"etapa-ini-{slug_uid(nome_evento)}-{dt_m_ini.isoformat()}",
+                            titulo=f"[{sigla or orgao}] Início: {nome_evento}",
+                            dt_ini=dt_m_ini,
+                            dt_fim=dt_m_ini,
+                            detalhe_extra=str(marco.get("descricao") or nome_evento),
+                            alarmes_dias=(1,),
+                        )
+                    if dt_m_fim not in datas_principais:
+                        criar_evento(
+                            sufixo_uid=f"etapa-fim-{slug_uid(nome_evento)}-{dt_m_fim.isoformat()}",
+                            titulo=f"[{sigla or orgao}] Prazo Final: {nome_evento}",
+                            dt_ini=dt_m_fim,
+                            dt_fim=dt_m_fim,
+                            detalhe_extra=str(marco.get("descricao") or nome_evento),
+                            alarmes_dias=(2, 1),
+                        )
+                    continue
 
                 uid_marco = f"etapa-{slug_uid(nome_evento)}-{dt_m_ini.isoformat()}"
                 criar_evento(
@@ -520,6 +554,17 @@ def gerar_feed_ics_meus_concursos(
     return cal.to_ical()
 
 
+def construir_url_assinatura_google_1clique(ics_url: str) -> str:
+    """
+    Gera link oficial de 1 clique (`calendar.google.com/calendar/r?cid=webcal://...`)
+    que abre diretamente o diálogo 'Adicionar agenda' dentro do Google Agenda.
+    """
+    import urllib.parse
+
+    webcal_url = re.sub(r"^https?://", "webcal://", ics_url.strip())
+    return "https://calendar.google.com/calendar/r?cid=" + urllib.parse.quote(webcal_url, safe="")
+
+
 def gerar_link_google_calendar_evento(
     titulo: str,
     dt_inicio: date,
@@ -529,13 +574,11 @@ def gerar_link_google_calendar_evento(
 ) -> str:
     """
     Gera link oficial direto (`calendar.google.com/calendar/render?action=TEMPLATE`)
-    para adicionar uma etapa ao Google Agenda em 1 clique, sem depender de OAuth
-    ou de tempo de resposta do servidor gratuito.
+    para adicionar uma etapa ao Google Agenda em 1 clique, sem depender de OAuth.
     """
     import urllib.parse
 
     fim_efetivo = dt_fim if (dt_fim and dt_fim >= dt_inicio) else dt_inicio
-    # Para eventos de dia inteiro, o Google Calendar exige data final exclusiva (+1 dia)
     datas_param = (
         f"{dt_inicio.strftime('%Y%m%d')}/"
         f"{(fim_efetivo + timedelta(days=1)).strftime('%Y%m%d')}"
@@ -576,6 +619,17 @@ def enriquecer_cronograma_para_agenda(concurso: dict[str, Any]) -> list[dict[str
         d1 = parse_data_segura(copia.get("data_inicio"))
         d2 = parse_data_segura(copia.get("data_fim")) or d1
         if d1:
+            d_fim = d2 if (d2 and d2 >= d1) else d1
+            # Para janelas longas (> 5 dias), agenda o marco do prazo final no link de 1 clique
+            if (d_fim - d1).days > 5:
+                d_agendar_ini = d_fim
+                d_agendar_fim = d_fim
+                titulo_gcal = f"[{prefixo}] Prazo Final: {copia['evento']}"
+            else:
+                d_agendar_ini = d1
+                d_agendar_fim = d_fim
+                titulo_gcal = f"[{prefixo}] {copia['evento']}"
+
             desc = (
                 f"{copia.get('descricao') or ''}\n"
                 f"Órgão: {orgao}\n"
@@ -583,9 +637,9 @@ def enriquecer_cronograma_para_agenda(concurso: dict[str, Any]) -> list[dict[str
                 f"Edital: {link_edital}"
             ).strip()
             copia["google_calendar_url"] = gerar_link_google_calendar_evento(
-                titulo=f"[{prefixo}] {copia['evento']}",
-                dt_inicio=d1,
-                dt_fim=d2,
+                titulo=titulo_gcal,
+                dt_inicio=d_agendar_ini,
+                dt_fim=d_agendar_fim,
                 descricao=desc,
                 local=local,
             )

@@ -321,31 +321,149 @@ def test_pipeline_com_telegram_e_colisao() -> None:
 
 def test_fastapi_programar_concurso_agenda_head_e_pwa(monkeypatch) -> None:
     monkeypatch.setenv("CALENDAR_SECRET_TOKEN", "token-estavel-123")
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
     client = TestClient(app)
 
     assert client.get("/").status_code == 200
     assert client.get("/health").status_code == 200
 
-    # HEAD e GET no feed .ics do Google Agenda
+    # 1. Verifica rigorosamente a retificação da PC-AC (Edital nº 002 SEAD/PCAC de 11/12/2026)
+    r_pcac = client.get("/api/concursos/real-pcac-2026")
+    assert r_pcac.status_code == 200
+    pcac = r_pcac.json()
+    assert pcac["data_prova"] == "2027-02-28"
+    assert pcac["data_fim_inscricao"] == "2027-01-14"
+    assert pcac["data_isencao"] == "2026-12-16"
+    assert len(pcac["cronograma_detalhado"]) >= 12
+
+    # 2. Verifica a seção dedicada de Concursos Previstos e Autorizados
+    r_prev = client.get("/api/concursos?aba=previstos")
+    assert r_prev.status_code == 200
+    itens_prev = r_prev.json()["itens"]
+    siglas_prev = {c["sigla"] for c in itens_prev}
+    assert {"ALEAC", "CRM-AC", "CMRB-AC", "RFB", "ANPD", "AGU"}.issubset(siglas_prev)
+
+    # 3. HEAD e GET no feed .ics do Google Agenda (RFC 5545 limpo e TRANSPARENT)
     assert client.head("/calendar/token-estavel-123/meus-concursos.ics").status_code == 200
     resp_ics = client.get("/calendar/token-estavel-123/meus-concursos.ics")
     assert resp_ics.status_code == 200
     assert "BEGIN:VCALENDAR" in resp_ics.text
+    assert "TRANSP:TRANSPARENT" in resp_ics.text
+    assert "20270228" in resp_ics.text
     assert client.get("/calendar/errado/meus-concursos.ics").status_code == 403
 
-    # Ação 'Programar Concurso' verifica cronograma completo e detecta colisão (Rede SARAH x IBGE em 31/01/2027)
-    r_prog1 = client.post("/api/concursos/real-aps-sarah-2026/programar")
-    assert r_prog1.status_code == 200
-    assert len(r_prog1.json()["etapas_verificadas"]) >= 2
+    # 4. Ação 'Programar Concurso' com cabeçalhos de proxy do Render (vírgula em x-forwarded-proto)
+    r_prog_pcac = client.post(
+        "/api/concursos/real-pcac-2026/programar",
+        headers={
+            "x-forwarded-proto": "https, http",
+            "x-forwarded-host": "radar-dou.onrender.com",
+        },
+    )
+    assert r_prog_pcac.status_code == 200
+    dados_prog = r_prog_pcac.json()
+    assert dados_prog["ics_url"] == "https://radar-dou.onrender.com/calendar/token-estavel-123/meus-concursos.ics"
+    assert dados_prog["google_subscribe_url"].startswith(
+        "https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fradar-dou.onrender.com"
+    )
+    assert len(dados_prog["etapas_verificadas"]) >= 12
+    assert all(e.get("google_calendar_url") for e in dados_prog["etapas_verificadas"])
 
+    # Colisão automática (Rede SARAH x IBGE em 31/01/2027)
+    assert client.post("/api/concursos/real-aps-sarah-2026/programar").status_code == 200
     r_prog2 = client.post("/api/concursos/real-ibge-2026/programar")
     assert r_prog2.status_code == 200
     assert r_prog2.json()["possui_colisoes"] is True
 
-    # Download direto .ics individual e completo
+    # 5. Diário Oficial Completo do Dia (Seções 1, 2, 3 e Extras + Redirecionamento PDF Assinado)
+    r_dou = client.get("/api/dou/panorama?data=2026-12-11")
+    assert r_dou.status_code == 200
+    dou_json = r_dou.json()
+    assert dou_json["total_paginas_dia"] >= 600
+    codigos_cadernos = {c["jornal_codigo"] for c in dou_json["cadernos"]}
+    assert {"515", "529", "530"}.issubset(codigos_cadernos)
+    assert len(dou_json["atos_concursos"]) >= 5
+
+    r_pdf_dou = client.get("/api/dou/2026-12-11/pdf/530", follow_redirects=False)
+    assert r_pdf_dou.status_code == 302
+    assert "in.gov.br" in r_pdf_dou.headers["location"]
+
+    # Download direto .ics individual e completo + PWA
     assert client.get("/api/concursos/real-pcac-2026/agenda.ics").status_code == 200
     assert client.get("/api/agenda/meus-concursos.ics").status_code == 200
-
-    # PWA
     assert client.get("/manifest.json").status_code == 200
     assert client.get("/sw.js").status_code == 200
+
+
+def test_blindagem_antiregressao_retificacao_pcac() -> None:
+    """Garante que um card antigo 'PCAC' (prova 24/01/2027) nunca regrida 'PC-AC' já retificado (28/02/2027)."""
+    from services.supabase_client import SupabaseService
+
+    registro_retificado = {
+        "id": "uuid-pcac",
+        "edicao_id": "ed-1",
+        "chave_unica": "pc-ac__policia-civil-do-estado-do-acre-pcac-sead-ac",
+        "orgao": "Polícia Civil do Estado do Acre (PCAC / SEAD-AC)",
+        "sigla": "PC-AC",
+        "banca": "IDECAN",
+        "status": "INSCRICOES_ABERTAS",
+        "tem_vaga_acre": True,
+        "prova_no_acre": True,
+        "estados_abrangencia": ["AC"],
+        "data_inicio_inscricao": "2026-11-11",
+        "data_fim_inscricao": "2027-01-14",
+        "data_isencao": "2026-12-16",
+        "data_prova": "2027-02-28",
+        "link_edital": "https://dhg1h5j42swfq.cloudfront.net/2026/12/11113912/cronograma-retificado-pc-ac-1.pdf",
+        "cronograma_detalhado": [{"evento": "Provas Retificadas", "data_inicio": "2027-02-28"}],
+        "dados_completos": {"ultimo_tipo_movimentacao": "RETIFICACAO", "verificado_rigoroso": True},
+    }
+
+    class FakeTable:
+        def __init__(self):
+            self.ultimo_update = {}
+
+        def update(self, payload):
+            self.ultimo_update = payload
+            return self
+
+        def eq(self, *_args):
+            return self
+
+        def execute(self):
+            atualizado = {**registro_retificado, **self.ultimo_update}
+            return type("Resp", (), {"data": [atualizado]})()
+
+    class FakeClient:
+        def __init__(self):
+            self.tbl = FakeTable()
+
+        def table(self, _name):
+            return self.tbl
+
+    svc = SupabaseService(supabase_url="", supabase_key="")
+    svc._client = FakeClient()  # type: ignore[assignment]
+    svc.localizar_concurso_existente = lambda orgao, sigla: registro_retificado  # type: ignore[method-assign]
+
+    salvo, criado, mudancas = svc.upsert_concurso_inteligente(
+        edicao_id="ed-2",
+        dados={
+            "orgao": "Polícia Civil do Estado do Acre",
+            "sigla": "PCAC",
+            "banca": "IDECAN",
+            "status": "INSCRICOES_ABERTAS",
+            "tipo_movimentacao": "NOVO_EDITAL",
+            "data_fim_inscricao": "2026-12-14",
+            "data_isencao": "2026-11-12",
+            "data_prova": "2027-01-24",
+            "link_edital": "https://www.pciconcursos.com.br/noticias/card-antigo",
+            "cronograma_detalhado": [{"evento": "Prova Antiga", "data_inicio": "2027-01-24"}],
+            "dados_completos": {"fonte_coleta": "PORTAL_CONCURSOS_ATIVOS"},
+        },
+    )
+    assert criado is False
+    assert salvo["data_prova"] == "2027-02-28"
+    assert salvo["data_fim_inscricao"] == "2027-01-14"
+    assert salvo["sigla"] == "PC-AC"
+    assert mudancas == []
+

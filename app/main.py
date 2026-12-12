@@ -17,6 +17,7 @@ import hashlib
 import logging
 import os
 import secrets
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -25,27 +26,31 @@ import httpx
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from services.calendar_service import (
+    construir_url_assinatura_google_1clique,
     detectar_colisoes_datas,
     enriquecer_cronograma_para_agenda,
     gerar_feed_ics_meus_concursos,
     gerar_ics_concurso_individual,
 )
-from services.demo_store import get_demo_store
+from services.demo_store import get_demo_store, obter_panorama_dou_fallback
 from services.supabase_client import SupabaseService, get_supabase_service
 from services.telegram_service import TelegramService
 from worker.dou_collector import (
     DEFAULT_HEADERS,
+    DOUCollector,
+    construir_url_leitor_completo_dou,
     construir_url_pdf_oficial_dou,
     extrair_texto_pdf_bytes_em_memoria,
+    ultimo_dia_util,
 )
 from worker.gemini_analyzer import GeminiDOUAnalyzer
-from worker.pipeline import executar_pipeline_diario, semear_base_verificada_se_vazia
+from worker.pipeline import executar_pipeline_diario, sincronizar_base_verificada
 
 load_dotenv()
 
@@ -57,14 +62,16 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(
     title="Radar DOU & Gestor de Concursos",
-    description="Monitoramento enxuto do DOU e concursos abertos com agendamento inteligente e Telegram.",
-    version="2.0.0",
+    description="Monitoramento completo do DOU, concursos abertos e previstos com Google Agenda e Telegram.",
+    version="2.1.0",
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 _seed_verificado_executado = False
+_CACHE_PANORAMA_DOU: dict[str, tuple[float, dict[str, Any]]] = {}
+GOOGLE_IMPORT_SETTINGS_URL = "https://calendar.google.com/calendar/u/0/r/settings/export"
 
 
 class ProgramarConcursoRequest(BaseModel):
@@ -109,13 +116,18 @@ def obter_token_calendario() -> str:
 def construir_url_ics(request: Request) -> str:
     token = obter_token_calendario()
     base_env = (os.getenv("APP_BASE_URL") or "").strip().rstrip("/")
-    proto = request.headers.get("x-forwarded-proto")
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    proto_raw = request.headers.get("x-forwarded-proto") or ""
+    host_raw = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+
+    proto = proto_raw.split(",")[0].strip()
+    host = host_raw.split(",")[0].strip()
 
     if base_env and "localhost" not in base_env and "127.0.0.1" not in base_env:
         base = base_env
     elif host:
         esquema = proto or request.url.scheme or "http"
+        if host.endswith(".onrender.com"):
+            esquema = "https"
         base = f"{esquema}://{host}"
     else:
         base = str(request.base_url).rstrip("/")
@@ -124,15 +136,15 @@ def construir_url_ics(request: Request) -> str:
 
 
 def garantir_seed_inicial_se_necessario(db: SupabaseService) -> None:
-    """Popula o Supabase na primeira abertura caso a tabela `concursos` ainda esteja vazia."""
+    """Sincroniza retificações verificadas (ex: PC-AC 28/02/2027), previstos e DOU completo uma vez por boot."""
     global _seed_verificado_executado
     if _seed_verificado_executado or not db.is_configured:
         return
     try:
-        semear_base_verificada_se_vazia(db)
+        sincronizar_base_verificada(db)
         _seed_verificado_executado = True
     except Exception as exc:
-        logger.warning("Aviso ao verificar seed inicial no Supabase: %s", exc)
+        logger.warning("Aviso ao sincronizar base verificada no Supabase: %s", exc)
 
 
 def recalcular_e_persistir_colisoes(db: SupabaseService) -> dict[str, Any]:
@@ -218,6 +230,7 @@ def pagina_principal(request: Request) -> HTMLResponse:
             "supabase_configured": db.is_configured,
             "telegram_configured": tg.is_configured,
             "ics_url": ics_url,
+            "google_subscribe_url": construir_url_assinatura_google_1clique(ics_url),
             "data_hoje_br": date.today().strftime("%d/%m/%Y"),
             "url_pdf_hoje_fallback": construir_url_pdf_oficial_dou(date.today()),
         },
@@ -521,15 +534,173 @@ def api_programar_concurso_com_ia(
     )
 
     etapas_enriquecidas = enriquecer_cronograma_para_agenda(concurso)
+    ics_url = construir_url_ics(request)
     return {
-        "mensagem": f"Cronograma verificado ({len(etapas_enriquecidas)} etapa(s)) e concurso programado!",
+        "mensagem": f"Cronograma verificado ({len(etapas_enriquecidas)} etapa(s)) e pronto para agendar no Google Agenda!",
         "concurso_id": concurso_id,
+        "concurso_resumo": {
+            "id": concurso_id,
+            "sigla": concurso.get("sigla"),
+            "orgao": concurso.get("orgao"),
+            "banca": concurso.get("banca"),
+            "data_prova": concurso.get("data_prova"),
+        },
         "etapas_verificadas": etapas_enriquecidas,
         "download_ics_concurso_url": f"/api/concursos/{concurso_id}/agenda.ics",
         "download_ics_carteira_url": "/api/agenda/meus-concursos.ics",
-        "ics_url": construir_url_ics(request),
+        "ics_url": ics_url,
+        "google_subscribe_url": construir_url_assinatura_google_1clique(ics_url),
+        "google_import_settings_url": GOOGLE_IMPORT_SETTINGS_URL,
         **estado,
     }
+
+
+# =============================================================================
+# DIÁRIO OFICIAL DA UNIÃO COMPLETO DIÁRIO (TODOS OS CADERNOS + PDF ASSINADO)
+# =============================================================================
+
+
+def _parse_data_iso_ou_util(data_str: Optional[str]) -> date:
+    if data_str and data_str.strip():
+        try:
+            return ultimo_dia_util(datetime.strptime(data_str.strip()[:10], "%Y-%m-%d").date())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Data inválida. Use YYYY-MM-DD.")
+    return ultimo_dia_util(date.today())
+
+
+@app.get("/api/dou/panorama", tags=["Diário Oficial Completo"])
+def api_panorama_dou_completo(
+    data: Optional[str] = Query(default=None, description="Data YYYY-MM-DD (padrão: último dia útil)"),
+) -> dict[str, Any]:
+    """
+    Garante todos os dias o DOU completo no site: retorna Seção 1, Seção 2, Seção 3
+    e Edições Extras (com total real de páginas, leitor integral e link de PDF assinado)
+    mais todas as páginas de atos de concursos públicos do dia.
+    """
+    alvo = _parse_data_iso_ou_util(data)
+    chave_cache = alvo.isoformat()
+    agora_ts = time.time()
+
+    em_cache = _CACHE_PANORAMA_DOU.get(chave_cache)
+    if em_cache and (agora_ts - em_cache[0]) < 1200:
+        return em_cache[1]
+
+    db = get_supabase_service()
+    garantir_seed_inicial_se_necessario(db)
+
+    panorama: Optional[dict[str, Any]] = None
+    try:
+        coletor = DOUCollector(timeout=14.0)
+        vivo = coletor.obter_panorama_completo_dou_dia(alvo)
+        if vivo.get("cadernos"):
+            panorama = vivo
+    except Exception as exc:
+        logger.warning("Fallback acionado para panorama DOU (%s): %s", chave_cache, exc)
+
+    if not panorama:
+        panorama = obter_panorama_dou_fallback(chave_cache)
+
+    if not panorama:
+        url_fb = construir_url_leitor_completo_dou(alvo, "530", 1)
+        panorama = {
+            "data_publicacao": chave_cache,
+            "data_br": alvo.strftime("%d/%m/%Y"),
+            "numero_edicao": "S/N",
+            "edicao": "Ordinária",
+            "total_paginas_dia": 0,
+            "url_pdf_completo": url_fb,
+            "resumo_geral_dia": f"DOU de {alvo.strftime('%d/%m/%Y')} disponível no portal oficial da Imprensa Nacional.",
+            "cadernos": [
+                {
+                    "jornal_codigo": "515",
+                    "nome": "Diário Oficial da União — Seção 1",
+                    "numero_edicao": "Oficial",
+                    "total_paginas": 0,
+                    "eh_extra": False,
+                    "url_leitor_completo": construir_url_leitor_completo_dou(alvo, "515", 1),
+                    "url_download_direto": f"/api/dou/{chave_cache}/pdf/515",
+                },
+                {
+                    "jornal_codigo": "529",
+                    "nome": "Diário Oficial da União — Seção 2",
+                    "numero_edicao": "Oficial",
+                    "total_paginas": 0,
+                    "eh_extra": False,
+                    "url_leitor_completo": construir_url_leitor_completo_dou(alvo, "529", 1),
+                    "url_download_direto": f"/api/dou/{chave_cache}/pdf/529",
+                },
+                {
+                    "jornal_codigo": "530",
+                    "nome": "Diário Oficial da União — Seção 3",
+                    "numero_edicao": "Oficial",
+                    "total_paginas": 0,
+                    "eh_extra": False,
+                    "url_leitor_completo": url_fb,
+                    "url_download_direto": f"/api/dou/{chave_cache}/pdf/530",
+                },
+            ],
+            "atos_concursos": [],
+        }
+
+    # Persiste automaticamente a edição completa do dia no histórico
+    if panorama.get("total_paginas_dia", 0) > 0 and panorama.get("resumo_geral_dia"):
+        url_ed = panorama.get("url_pdf_completo") or construir_url_leitor_completo_dou(alvo, "530", 1)
+        if db.is_configured:
+            try:
+                db.upsert_edicao_dou(
+                    data_publicacao=panorama["data_publicacao"],
+                    edicao=panorama.get("edicao", "Ordinária"),
+                    url_pdf_completo=url_ed,
+                    resumo_geral_dia=panorama["resumo_geral_dia"],
+                )
+            except Exception as exc:
+                logger.debug("Aviso ao persistir edição diária do panorama: %s", exc)
+        else:
+            demo = get_demo_store()
+            if not any(e["data_publicacao"] == panorama["data_publicacao"] for e in demo.edicoes):
+                demo.edicoes.insert(
+                    0,
+                    {
+                        "id": f"dou-{panorama['data_publicacao']}",
+                        "data_publicacao": panorama["data_publicacao"],
+                        "edicao": panorama.get("edicao", "Ordinária"),
+                        "url_pdf_completo": url_ed,
+                        "resumo_geral_dia": panorama["resumo_geral_dia"],
+                        "criado_em": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+
+    _CACHE_PANORAMA_DOU[chave_cache] = (agora_ts, panorama)
+    return panorama
+
+
+@app.get("/api/dou/{data_iso}/pdf/{jornal_codigo}", tags=["Diário Oficial Completo"])
+def api_redirecionar_pdf_completo_caderno_dou(
+    data_iso: str,
+    jornal_codigo: str,
+) -> RedirectResponse:
+    """
+    Obtém na hora o link oficial assinado (`download.in.gov.br/sgpub/...ASSINADO_doX.pdf`)
+    do caderno completo de centenas de páginas da Imprensa Nacional e redireciona (302).
+    """
+    alvo = _parse_data_iso_ou_util(data_iso)
+    codigo_limpo = "".join(ch for ch in jornal_codigo if ch.isdigit()) or "530"
+
+    try:
+        cadernos = DOUCollector(timeout=12.0).listar_cadernos_completos_do_dia(alvo)
+        caderno = next((c for c in cadernos if c.jornal_codigo == codigo_limpo), None)
+        if caderno:
+            if caderno.url_pdf_assinado_completo:
+                return RedirectResponse(url=caderno.url_pdf_assinado_completo, status_code=302)
+            return RedirectResponse(url=caderno.url_leitor_completo, status_code=302)
+    except Exception as exc:
+        logger.warning("Fallback leitor completo para jornal %s em %s: %s", codigo_limpo, alvo, exc)
+
+    return RedirectResponse(
+        url=construir_url_leitor_completo_dou(alvo, jornal_codigo=codigo_limpo, pagina=1),
+        status_code=302,
+    )
 
 
 @app.get("/api/edicoes", tags=["Histórico DOU"])
@@ -561,6 +732,7 @@ def api_listar_meus_concursos(request: Request) -> dict[str, Any]:
     db = get_supabase_service()
     garantir_seed_inicial_se_necessario(db)
     ics_url = construir_url_ics(request)
+    google_sub_url = construir_url_assinatura_google_1clique(ics_url)
 
     if not db.is_configured:
         estado_demo = get_demo_store().recalcular_colisoes()
@@ -572,6 +744,8 @@ def api_listar_meus_concursos(request: Request) -> dict[str, Any]:
         return {
             "total": len(estado_demo["itens"]),
             "ics_url": ics_url,
+            "google_subscribe_url": google_sub_url,
+            "google_import_settings_url": GOOGLE_IMPORT_SETTINGS_URL,
             **estado_demo,
         }
 
@@ -579,6 +753,8 @@ def api_listar_meus_concursos(request: Request) -> dict[str, Any]:
     return {
         "total": len(estado["itens"]),
         "ics_url": ics_url,
+        "google_subscribe_url": google_sub_url,
+        "google_import_settings_url": GOOGLE_IMPORT_SETTINGS_URL,
         **estado,
     }
 

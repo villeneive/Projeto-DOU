@@ -5,32 +5,53 @@
     x-data="radarApp({
         supabaseConfigured: {{ 'true' if supabase_configured else 'false' }},
         telegramConfigured: {{ 'true' if telegram_configured else 'false' }},
-        initialIcsUrl: '{{ ics_url }}'
+        initialIcsUrl: '{{ ics_url }}',
+        initialGoogleSubscribeUrl: '{{ google_subscribe_url }}'
     })"
     x-init="init()"
     class="min-h-screen flex flex-col pb-20 md:pb-10"
 >
     <!-- CABEÇALHO ENXUTO -->
-    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 safe-top">
-        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-6 min-w-0">
-                <a href="/" class="flex items-center gap-2.5 shrink-0 text-slate-900 font-bold tracking-tight text-base">
+    <header class="sticky top-0 z-30 bg-white border-b border-slate-200 safe-top">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-5 min-w-0">
+                <a href="/" class="flex items-center gap-2 shrink-0 text-slate-900 font-bold tracking-tight text-base">
                     <svg class="w-5 h-5 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                     </svg>
                     <span>Radar DOU</span>
                 </a>
 
-                <!-- Navegação Desktop: Apenas 3 seções claras -->
+                <!-- Navegação Desktop: 4 seções claras -->
                 <nav class="hidden md:flex items-center gap-1" aria-label="Navegação principal">
                     <button
                         type="button"
                         @click="aba = 'concursos'"
-                        class="px-3 py-1.5 rounded-lg text-sm font-semibold transition"
+                        class="px-3 py-1.5 rounded-lg text-sm font-semibold transition inline-flex items-center gap-1.5"
                         :class="aba === 'concursos' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'"
                     >
-                        Concursos
+                        <span>Abertos</span>
+                        <span
+                            class="px-1.5 py-0.5 rounded text-xs tabular-nums"
+                            :class="aba === 'concursos' ? 'bg-slate-700 text-slate-100' : 'bg-slate-200 text-slate-700'"
+                            x-text="concursosAbertosBase.length"
+                        >0</span>
                     </button>
+
+                    <button
+                        type="button"
+                        @click="aba = 'previstos'"
+                        class="px-3 py-1.5 rounded-lg text-sm font-semibold transition inline-flex items-center gap-1.5"
+                        :class="aba === 'previstos' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'"
+                    >
+                        <span>Previstos</span>
+                        <span
+                            class="px-1.5 py-0.5 rounded text-xs tabular-nums"
+                            :class="aba === 'previstos' ? 'bg-slate-700 text-slate-100' : 'bg-slate-200 text-slate-700'"
+                            x-text="concursosPrevistosBase.length"
+                        >0</span>
+                    </button>
+
                     <button
                         type="button"
                         @click="aba = 'agenda'"
@@ -44,6 +65,7 @@
                             x-text="meusItens.length"
                         >0</span>
                     </button>
+
                     <button
                         type="button"
                         @click="aba = 'dou'"
@@ -97,16 +119,16 @@
                             x-cloak
                             x-show="naoLidas > 0"
                             x-text="naoLidas"
-                            class="absolute -top-1 -right-1 min-w-[1.1rem] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums"
+                            class="absolute -top-1.5 -right-1.5 min-w-[1.25rem] h-5 px-1 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center tabular-nums"
                         ></span>
                     </button>
 
                     <div
                         x-cloak
                         x-show="painelNotif"
-                        class="fixed sm:absolute inset-x-4 sm:inset-x-auto sm:right-0 top-16 sm:top-auto sm:mt-2 sm:w-80 bg-white rounded-xl border border-slate-200 shadow-[0_12px_32px_rgba(15,23,42,0.12)] overflow-hidden z-50"
+                        class="fixed sm:absolute inset-x-4 sm:inset-x-auto sm:right-0 top-16 sm:top-auto sm:mt-2 sm:w-80 bg-white rounded-2xl shadow-[0_18px_42px_rgba(15,23,42,0.18)] overflow-hidden z-50"
                     >
-                        <div class="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
+                        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                             <span class="text-xs font-bold text-slate-900">Notificações</span>
                             <button
                                 x-show="naoLidas > 0"
@@ -129,7 +151,7 @@
                                             x-show="!n.lida"
                                             type="button"
                                             @click="lerNotificacao(n.id)"
-                                            class="text-[11px] font-medium text-slate-500 hover:text-slate-900 shrink-0"
+                                            class="text-xs font-medium text-slate-500 hover:text-slate-900 shrink-0"
                                         >
                                             Lida
                                         </button>
@@ -148,14 +170,14 @@
     <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-6">
 
         <!-- =============================================================== -->
-        <!-- VISÃO 1: CONCURSOS (BUSCA INSTANTÂNEA 0ms + CRONOGRAMA + IA)    -->
+        <!-- VISÃO 1: CONCURSOS ABERTOS & EM ANDAMENTO (RETIFICAÇÕES ATIVAS) -->
         <!-- =============================================================== -->
         <section x-show="aba === 'concursos'" class="space-y-5">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
-                    <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Concursos Abertos e Monitorados</h1>
+                    <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Concursos Abertos e em Andamento</h1>
                     <p class="text-sm text-slate-600 mt-0.5">
-                        Pesquise instantaneamente, consulte o cronograma completo e programe todas as datas na sua agenda.
+                        Editais com cronogramas verificados, retificações atualizadas e agendamento direto no Google Agenda.
                     </p>
                 </div>
                 <button
@@ -171,111 +193,122 @@
                 </button>
             </div>
 
-            <!-- Barra de Pesquisa Instantânea (100% em memória, zero travamento ou perda de foco) -->
+            <!-- Busca Instantânea Local (0ms, zero perda de foco) -->
             <div class="space-y-3">
                 <div class="relative">
                     <svg class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.2-5.2m1.7-4.3a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
                     </svg>
                     <input
-                        id="input-busca-rapida"
+                        id="input-busca-abertos"
                         type="text"
                         autocomplete="off"
                         spellcheck="false"
                         x-model="busca"
-                        placeholder="Filtrar por órgão, sigla, cargo, banca ou estado (ex: PC-AC, Saúde, TI)..."
-                        class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700"
+                        placeholder="Filtrar por órgão, sigla, cargo, banca ou estado (ex: PC-AC, TCE-AC, Saúde, TI)..."
+                        class="w-full pl-10 pr-16 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700"
                     >
                     <button
                         x-cloak
                         x-show="busca.length > 0"
                         type="button"
-                        @click="busca = ''; document.getElementById('input-busca-rapida').focus()"
+                        @click="busca = ''; document.getElementById('input-busca-abertos').focus()"
                         class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500 hover:text-slate-900 px-1"
-                        aria-label="Limpar busca"
                     >
                         Limpar
                     </button>
                 </div>
 
-                <!-- Filtros Diretos em Pílula (Hick's Law: apenas os 4 recortes essenciais) -->
                 <div class="flex items-center gap-2 overflow-x-auto pb-1">
                     <button
                         type="button"
-                        @click="filtroRecorte = 'todos'"
+                        @click="filtroAbertos = 'todos'"
                         class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
-                        :class="filtroRecorte === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                        :class="filtroAbertos === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
                     >
-                        Todos (<span class="tabular-nums" x-text="todosConcursos.length">0</span>)
+                        Todos Abertos (<span class="tabular-nums" x-text="concursosAbertosBase.length">0</span>)
                     </button>
                     <button
                         type="button"
-                        @click="filtroRecorte = 'abertos'"
+                        @click="filtroAbertos = 'acre'"
                         class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
-                        :class="filtroRecorte === 'abertos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
-                    >
-                        Abertos &amp; Em Andamento
-                    </button>
-                    <button
-                        type="button"
-                        @click="filtroRecorte = 'acre'"
-                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
-                        :class="filtroRecorte === 'acre' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'"
+                        :class="filtroAbertos === 'acre' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'"
                     >
                         Vagas ou Prova no Acre (AC)
                     </button>
                     <button
                         type="button"
-                        @click="filtroRecorte = 'previstos'"
+                        @click="filtroAbertos = 'inscricoes'"
                         class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
-                        :class="filtroRecorte === 'previstos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                        :class="filtroAbertos === 'inscricoes' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
                     >
-                        Autorizados &amp; Previstos
+                        Inscrições Abertas
+                    </button>
+                    <button
+                        type="button"
+                        @click="filtroAbertos = 'andamento'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroAbertos === 'andamento' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                    >
+                        Em Andamento
                     </button>
                 </div>
             </div>
 
-            <!-- Lista Limpa de Concursos (Sem cartões aninhados) -->
             <div x-show="carregandoInicial" class="py-12 text-center text-sm text-slate-600">
-                Carregando concursos atualizados...
+                Carregando concursos verificados...
             </div>
 
             <div
                 x-cloak
-                x-show="!carregandoInicial && concursosVisiveis.length === 0"
+                x-show="!carregandoInicial && concursosAbertosVisiveis.length === 0"
                 class="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2"
             >
-                <p class="text-sm font-semibold text-slate-900">Nenhum concurso corresponde ao filtro atual.</p>
-                <button
-                    type="button"
-                    @click="busca = ''; filtroRecorte = 'todos'"
-                    class="text-xs font-semibold text-emerald-700 hover:underline"
-                >
-                    Mostrar todos os concursos
-                </button>
+                <p class="text-sm font-semibold text-slate-900">Nenhum concurso aberto corresponde ao filtro atual.</p>
+                <div class="flex items-center justify-center gap-4">
+                    <button
+                        type="button"
+                        @click="busca = ''; filtroAbertos = 'todos'"
+                        class="text-xs font-semibold text-emerald-700 hover:underline"
+                    >
+                        Limpar filtros
+                    </button>
+                    <button
+                        type="button"
+                        @click="aba = 'previstos'"
+                        class="text-xs font-semibold text-slate-700 hover:underline"
+                    >
+                        Buscar nos Previstos
+                    </button>
+                </div>
             </div>
 
-            <div x-show="!carregandoInicial && concursosVisiveis.length > 0" class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
-                <template x-for="c in concursosVisiveis" :key="c.id">
+            <div x-show="!carregandoInicial && concursosAbertosVisiveis.length > 0" class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                <template x-for="c in concursosAbertosVisiveis" :key="c.id">
                     <article class="p-4 sm:p-5 space-y-3">
                         <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                            <div class="space-y-1 min-w-0">
+                            <div class="space-y-1.5 min-w-0">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <h2 class="text-base font-bold text-slate-900" x-text="(c.sigla ? c.sigla + ' — ' : '') + c.orgao"></h2>
                                     <span
-                                        class="px-2 py-0.5 rounded text-[11px] font-semibold"
+                                        class="px-2 py-0.5 rounded text-xs font-semibold"
                                         :class="classeStatus(c.status)"
                                         x-text="rotuloStatus(c.status)"
                                     ></span>
                                     <span
+                                        x-show="c.dados_completos?.ultimo_tipo_movimentacao === 'RETIFICACAO'"
+                                        class="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-900"
+                                    >
+                                        Cronograma Retificado
+                                    </span>
+                                    <span
                                         x-show="c.tem_vaga_acre || c.prova_no_acre"
-                                        class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-900"
+                                        class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-900"
                                     >
                                         Acre (AC)
                                     </span>
                                 </div>
 
-                                <!-- Linha única enxuta de metadados -->
                                 <p class="text-xs sm:text-sm text-slate-600 tabular-nums">
                                     <span x-text="'Banca: ' + (c.banca || 'A definir')"></span>
                                     <span x-show="c.vagas_totais" x-text="' · ' + c.vagas_totais + ' vagas'"></span>
@@ -283,18 +316,26 @@
                                     <span x-show="c.escolaridade" x-text="' · ' + c.escolaridade"></span>
                                 </p>
 
-                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 tabular-nums pt-0.5">
+                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700 tabular-nums">
                                     <span x-show="c.data_fim_inscricao">
                                         Inscrições até <strong class="text-slate-900" x-text="formatarData(c.data_fim_inscricao)"></strong>
                                     </span>
-                                    <span x-show="c.data_prova">
-                                        Prova em <strong class="text-slate-900" x-text="formatarData(c.data_prova)"></strong>
+                                    <span x-show="c.data_isencao">
+                                        Isenção até <strong class="text-slate-900" x-text="formatarData(c.data_isencao)"></strong>
                                     </span>
-                                    <span x-show="!c.data_prova" class="text-slate-500">Prova a definir</span>
+                                    <span x-show="c.data_prova">
+                                        Prova em <strong class="text-emerald-900" x-text="formatarData(c.data_prova)"></strong>
+                                    </span>
                                 </div>
+
+                                <p
+                                    x-show="c.dados_completos?.ultimo_tipo_movimentacao === 'RETIFICACAO' && c.dados_completos?.ultimo_resumo_ia"
+                                    class="text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 leading-relaxed"
+                                    x-text="c.dados_completos?.ultimo_resumo_ia"
+                                ></p>
                             </div>
 
-                            <!-- Ação Primária Única: Programar Concurso com IA -->
+                            <!-- Ação Primária: Programar Concurso & Abrir Agendamento Google -->
                             <div class="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
                                 <template x-if="!estaProgramado(c.id)">
                                     <button
@@ -313,19 +354,18 @@
                                 <template x-if="estaProgramado(c.id)">
                                     <button
                                         type="button"
-                                        @click="aba = 'agenda'"
+                                        @click="abrirModalGoogleConcurso(c)"
                                         class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100 transition"
                                     >
                                         <svg class="w-4 h-4 text-emerald-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
                                         </svg>
-                                        <span>Programado — Ver na Agenda</span>
+                                        <span>Programado — Agendar no Google</span>
                                     </button>
                                 </template>
                             </div>
                         </div>
 
-                        <!-- Barra secundária limpa: Expandir Cronograma Completo + Link Oficial -->
                         <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
                             <button
                                 type="button"
@@ -352,11 +392,11 @@
                                 rel="noopener noreferrer"
                                 class="font-semibold text-slate-600 hover:text-slate-900 hover:underline"
                             >
-                                Edital / Publicação oficial
+                                Edital / Cronograma oficial
                             </a>
                         </div>
 
-                        <!-- Cronograma Completo Inline (Progressive Disclosure) -->
+                        <!-- Cronograma Completo Inline -->
                         <div
                             x-cloak
                             x-show="expandidoId === c.id"
@@ -381,24 +421,178 @@
                                                 :href="etapa.google_calendar_url"
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                class="px-2 py-1 rounded bg-white border border-slate-300 font-semibold text-slate-800 hover:bg-slate-100"
-                                            >
-                                                + Google Agenda
-                                            </a>
+                                                @click="marcarEtapaAgendada(c.id, idx)"
+                                                class="px-2.5 py-1 rounded border font-semibold transition"
+                                                :class="foiEtapaAgendada(c.id, idx) ? 'bg-emerald-100 border-emerald-300 text-emerald-900' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'"
+                                                x-text="foiEtapaAgendada(c.id, idx) ? 'Marcado no Google' : 'Marcar no Google'"
+                                            ></a>
                                         </div>
                                     </div>
                                 </template>
                             </div>
+                        </div>
+                    </article>
+                </template>
+            </div>
+        </section>
 
-                            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <!-- =============================================================== -->
+        <!-- VISÃO 2: CONCURSOS PREVISTOS & AUTORIZADOS (ACRE E BRASIL)      -->
+        <!-- =============================================================== -->
+        <section x-cloak x-show="aba === 'previstos'" class="space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Concursos Previstos e Autorizados</h2>
+                    <p class="text-sm text-slate-600 mt-0.5">
+                        Seleções com banca contratada, comissão formada no DOU ou autorização oficial confirmada para sair.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    @click="sincronizarAgora()"
+                    :disabled="sincronizando"
+                    class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-200/70 border border-slate-300 transition disabled:opacity-50"
+                >
+                    <svg class="w-3.5 h-3.5" :class="sincronizando ? 'animate-spin' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.6m14.8 2A8 8 0 004.6 9m0 0H9m11 11v-5h-.6m0 0a8 8 0 01-14.8-2M19.4 15H15"/>
+                    </svg>
+                    <span x-text="sincronizando ? 'Atualizando...' : 'Atualizar previstos'"></span>
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div class="relative">
+                    <svg class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.2-5.2m1.7-4.3a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
+                    </svg>
+                    <input
+                        id="input-busca-previstos"
+                        type="text"
+                        autocomplete="off"
+                        spellcheck="false"
+                        x-model="buscaPrevistos"
+                        placeholder="Filtrar previstos por órgão, sigla, cargo ou banca (ex: ALEAC, Receita Federal, CRM-AC, AGU)..."
+                        class="w-full pl-10 pr-16 py-2.5 rounded-xl bg-white border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700"
+                    >
+                    <button
+                        x-cloak
+                        x-show="buscaPrevistos.length > 0"
+                        type="button"
+                        @click="buscaPrevistos = ''; document.getElementById('input-busca-previstos').focus()"
+                        class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500 hover:text-slate-900 px-1"
+                    >
+                        Limpar
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-2 overflow-x-auto pb-1">
+                    <button
+                        type="button"
+                        @click="filtroPrevistos = 'todos'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroPrevistos === 'todos' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                    >
+                        Todos Previstos (<span class="tabular-nums" x-text="concursosPrevistosBase.length">0</span>)
+                    </button>
+                    <button
+                        type="button"
+                        @click="filtroPrevistos = 'acre'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroPrevistos === 'acre' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'"
+                    >
+                        Acre &amp; Provas no AC
+                    </button>
+                    <button
+                        type="button"
+                        @click="filtroPrevistos = 'autorizados'"
+                        class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition"
+                        :class="filtroPrevistos === 'autorizados' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'"
+                    >
+                        Autorizados / Banca Definida
+                    </button>
+                </div>
+            </div>
+
+            <div
+                x-show="!carregandoInicial && concursosPrevistosVisiveis.length === 0"
+                class="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2"
+            >
+                <p class="text-sm font-semibold text-slate-900">Nenhum concurso previsto encontrado para este filtro.</p>
+                <button
+                    type="button"
+                    @click="buscaPrevistos = ''; filtroPrevistos = 'todos'"
+                    class="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                    Mostrar todos os previstos
+                </button>
+            </div>
+
+            <div x-show="!carregandoInicial && concursosPrevistosVisiveis.length > 0" class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                <template x-for="c in concursosPrevistosVisiveis" :key="c.id">
+                    <article class="p-4 sm:p-5 space-y-2.5">
+                        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                            <div class="space-y-1.5 min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-base font-bold text-slate-900" x-text="(c.sigla ? c.sigla + ' — ' : '') + c.orgao"></h3>
+                                    <span
+                                        class="px-2 py-0.5 rounded text-xs font-semibold"
+                                        :class="classeStatus(c.status)"
+                                        x-text="rotuloStatus(c.status)"
+                                    ></span>
+                                    <span
+                                        x-show="c.tem_vaga_acre || c.prova_no_acre"
+                                        class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-900"
+                                    >
+                                        Acre (AC)
+                                    </span>
+                                </div>
+
+                                <p class="text-xs sm:text-sm font-semibold text-slate-800" x-text="'Fase atual: ' + (c.dados_completos?.fase_atual || c.banca || 'Comissão / Planejamento')"></p>
+
+                                <p class="text-xs text-slate-600 tabular-nums">
+                                    <span x-text="'Banca: ' + (c.banca || 'Em definição')"></span>
+                                    <span x-show="c.vagas_totais" x-text="' · ' + c.vagas_totais + ' vagas previstas'"></span>
+                                    <span x-show="c.salario_max || c.salario_min" x-text="' · Inicial até ' + formatarMoeda(c.salario_max || c.salario_min)"></span>
+                                    <span x-show="c.escolaridade" x-text="' · ' + c.escolaridade"></span>
+                                </p>
+
+                                <p x-show="c.dados_completos?.cargos_destaque?.length" class="text-xs text-slate-600">
+                                    <strong class="text-slate-800">Carreiras previstas:</strong>
+                                    <span x-text="(c.dados_completos?.cargos_destaque || []).join(', ')"></span>
+                                </p>
+
+                                <p x-show="c.dados_completos?.ultimo_resumo_ia" class="text-xs text-slate-700 leading-relaxed" x-text="c.dados_completos?.ultimo_resumo_ia"></p>
+                            </div>
+
+                            <div class="flex flex-col sm:items-end gap-2 shrink-0">
+                                <template x-if="!estaProgramado(c.id)">
+                                    <button
+                                        type="button"
+                                        @click="programarConcurso(c.id, 'ACOMPANHANDO')"
+                                        :disabled="programandoId === c.id"
+                                        class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition disabled:opacity-60"
+                                    >
+                                        <span x-text="programandoId === c.id ? 'Salvando...' : 'Monitorar Edital'"></span>
+                                    </button>
+                                </template>
+                                <template x-if="estaProgramado(c.id)">
+                                    <button
+                                        type="button"
+                                        @click="aba = 'agenda'"
+                                        class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-900 border border-emerald-300"
+                                    >
+                                        <span>Monitorando na Agenda</span>
+                                    </button>
+                                </template>
+
                                 <a
-                                    :href="'/api/concursos/' + encodeURIComponent(c.id) + '/agenda.ics'"
-                                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:underline"
+                                    x-show="c.link_edital"
+                                    :href="c.link_edital"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"
                                 >
-                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 12l-3.5-3.5M12 16l3.5-3.5M5 20h14"/>
-                                    </svg>
-                                    <span>Baixar todas as datas deste concurso (.ics)</span>
+                                    Fonte / Ato preparatório
                                 </a>
                             </div>
                         </div>
@@ -408,45 +602,56 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- VISÃO 2: MINHA AGENDA (CONCURSOS PROGRAMADOS + GOOGLE AGENDA)   -->
+        <!-- VISÃO 3: MINHA AGENDA (SINCRONIZAÇÃO EFETIVA GOOGLE AGENDA)     -->
         <!-- =============================================================== -->
         <section x-cloak x-show="aba === 'agenda'" class="space-y-5">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
                     <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Minha Agenda de Concursos</h2>
                     <p class="text-sm text-slate-600 mt-0.5">
-                        Todas as datas verificadas dos seus concursos programados, com detecção automática de conflitos.
+                        Sincronize todas as datas verificadas no Google Agenda com atualização automática em retificações.
                     </p>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
                     <a
-                        href="/api/agenda/meus-concursos.ics"
-                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition"
+                        :href="googleSubscribeUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white transition"
                     >
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 12l-3.5-3.5M12 16l3.5-3.5M5 20h14"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                         </svg>
-                        <span>Importar tudo no Google Agenda (.ics)</span>
+                        <span>Assinar no Google Agenda (1 Clique)</span>
+                    </a>
+                    <a
+                        href="/api/agenda/meus-concursos.ics"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 transition"
+                    >
+                        <span>Baixar .ics Completo</span>
                     </a>
                     <button
                         type="button"
                         @click="mostrarLinkAssinatura = !mostrarLinkAssinatura"
-                        class="px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-100 transition"
+                        class="px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition"
                     >
-                        Link de sincronia contínua
+                        Opções de URL
                     </button>
                 </div>
             </div>
 
-            <!-- Caixa enxuta para sincronização Google Agenda (Importação imediata ou URL) -->
+            <!-- Painel de Instruções Diretas do Google Agenda -->
             <div x-cloak x-show="mostrarLinkAssinatura" class="bg-white rounded-xl border border-slate-200 p-4 space-y-3 text-xs">
                 <p class="text-slate-700 leading-relaxed">
-                    <strong>Opção 1 (Recomendada — Imediata):</strong> Clique em <strong>Importar tudo no Google Agenda (.ics)</strong> acima e abra o arquivo no celular (ou importe em <a href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">Google Agenda → Importar</a> no computador). Todas as datas entram na hora.
+                    <strong>1. Assinatura automática (Web/Celular):</strong> O botão <strong>Assinar no Google Agenda (1 Clique)</strong> abre diretamente a confirmação oficial do Google Agenda para adicionar sua carteira.
                 </p>
-                <div class="space-y-1.5 pt-1 border-t border-slate-100">
+                <p class="text-slate-700 leading-relaxed">
+                    <strong>2. Importação imediata de arquivo:</strong> Clique em <strong>Baixar .ics Completo</strong> e abra o arquivo no celular (ou envie em <a href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">Google Agenda → Importar arquivo .ics</a> no computador).
+                </p>
+                <div class="space-y-1.5 pt-2 border-t border-slate-100">
                     <p class="text-slate-700">
-                        <strong>Opção 2 (Assinatura por URL):</strong> Cole o endereço abaixo em <a href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">Adicionar agenda → De URL</a>:
+                        <strong>3. Colar URL manualmente:</strong> Em <a href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">Adicionar agenda → De URL</a>, cole:
                     </p>
                     <div class="flex flex-col sm:flex-row gap-2">
                         <input
@@ -459,14 +664,14 @@
                         <button
                             type="button"
                             @click="copiarIcs()"
-                            class="px-3.5 py-2 rounded-lg font-semibold bg-emerald-700 text-white hover:bg-emerald-800 shrink-0"
-                            x-text="copiado ? 'Copiado!' : 'Copiar link'"
+                            class="px-3.5 py-2 rounded-lg font-semibold bg-slate-900 text-white hover:bg-slate-800 shrink-0"
+                            x-text="copiado ? 'Copiado!' : 'Copiar URL'"
                         ></button>
                     </div>
                 </div>
             </div>
 
-            <!-- Alerta Vermelho de Colisão de Datas -->
+            <!-- Alerta de Colisão de Datas -->
             <div
                 x-cloak
                 x-show="possuiColisoes"
@@ -486,23 +691,21 @@
                 </ul>
             </div>
 
-            <!-- Estado Vazio -->
             <div
                 x-show="meusItens.length === 0"
                 class="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-3"
             >
                 <p class="text-sm font-semibold text-slate-900">Você ainda não programou nenhum concurso.</p>
-                <p class="text-xs text-slate-600">Na aba Concursos, clique em <strong>Programar Concurso</strong> para a IA verificar e agendar todas as datas.</p>
+                <p class="text-xs text-slate-600">Clique em <strong>Programar Concurso</strong> em qualquer edital aberto para verificar e marcar todas as datas no Google Agenda.</p>
                 <button
                     type="button"
                     @click="aba = 'concursos'"
                     class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white"
                 >
-                    Escolher Concursos
+                    Ver Concursos Abertos
                 </button>
             </div>
 
-            <!-- Lista de Concursos Programados com Cronograma Completo -->
             <div x-show="meusItens.length > 0" class="space-y-4">
                 <template x-for="item in meusItens" :key="item.id">
                     <article
@@ -515,7 +718,7 @@
                             <div>
                                 <div class="flex flex-wrap items-center gap-2">
                                     <h3 class="text-base font-bold text-slate-900" x-text="(item.concursos?.sigla ? item.concursos.sigla + ' — ' : '') + (item.concursos?.orgao || 'Concurso')"></h3>
-                                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold" :class="classeStatus(item.concursos?.status)" x-text="rotuloStatus(item.concursos?.status)"></span>
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold" :class="classeStatus(item.concursos?.status)" x-text="rotuloStatus(item.concursos?.status)"></span>
                                 </div>
                                 <p class="text-xs text-slate-600 mt-0.5 tabular-nums">
                                     <span x-text="'Banca: ' + (item.concursos?.banca || 'A definir')"></span>
@@ -524,6 +727,14 @@
                             </div>
 
                             <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    @click="abrirModalGoogleConcurso(item.concursos)"
+                                    class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition"
+                                >
+                                    Agendar no Google
+                                </button>
+
                                 <label class="sr-only" :for="'status-' + item.id">Situação</label>
                                 <select
                                     :id="'status-' + item.id"
@@ -536,13 +747,6 @@
                                     <option value="ACOMPANHANDO">Acompanhando</option>
                                 </select>
 
-                                <a
-                                    :href="'/api/concursos/' + encodeURIComponent(item.concurso_id) + '/agenda.ics'"
-                                    class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-                                >
-                                    Baixar .ics
-                                </a>
-
                                 <button
                                     type="button"
                                     @click="removerProgramacao(item.concurso_id)"
@@ -553,7 +757,6 @@
                             </div>
                         </div>
 
-                        <!-- Todas as etapas verificadas com 1 clique para o Google Agenda -->
                         <div class="divide-y divide-slate-100 border border-slate-200 rounded-lg">
                             <template x-for="(etapa, eIdx) in obterCronogramaExibicao(item.concursos)" :key="eIdx">
                                 <div class="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
@@ -568,16 +771,16 @@
                                             :href="etapa.google_calendar_url"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-300 font-semibold text-emerald-900 hover:bg-emerald-100"
-                                        >
-                                            Agendar no Google
-                                        </a>
+                                            @click="marcarEtapaAgendada(item.concurso_id, eIdx)"
+                                            class="px-2.5 py-1 rounded border font-semibold transition"
+                                            :class="foiEtapaAgendada(item.concurso_id, eIdx) ? 'bg-emerald-100 border-emerald-300 text-emerald-900' : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'"
+                                            x-text="foiEtapaAgendada(item.concurso_id, eIdx) ? 'Marcado no Google' : 'Marcar no Google'"
+                                        ></a>
                                     </div>
                                 </div>
                             </template>
                         </div>
 
-                        <!-- Nota pessoal salva automaticamente ao sair do campo -->
                         <div>
                             <input
                                 type="text"
@@ -593,59 +796,207 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- VISÃO 3: DIÁRIO OFICIAL DA UNIÃO (EDIÇÕES REAIS CERTIFICADAS)   -->
+        <!-- VISÃO 4: DIÁRIO OFICIAL DA UNIÃO COMPLETO (TODAS AS SEÇÕES)     -->
         <!-- =============================================================== -->
-        <section x-cloak x-show="aba === 'dou'" class="space-y-5">
+        <section x-cloak x-show="aba === 'dou'" class="space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
-                    <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Diário Oficial da União</h2>
+                    <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Diário Oficial da União Completo</h2>
                     <p class="text-sm text-slate-600 mt-0.5">
-                        Edições oficiais verificadas na Imprensa Nacional com acesso direto ao caderno PDF certificado.
+                        Cadernos integrais das Seções 1, 2, 3 e Extras (PDF completo assinado + leitor) e todos os atos de concursos do dia.
                     </p>
                 </div>
-                <button
-                    type="button"
-                    @click="sincronizarAgora()"
-                    :disabled="sincronizando"
-                    class="self-start sm:self-auto px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
-                    x-text="sincronizando ? 'Consultando Imprensa Nacional...' : 'Verificar DOU Agora'"
-                ></button>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <label for="seletor-data-dou" class="sr-only">Data do DOU</label>
+                    <input
+                        id="seletor-data-dou"
+                        type="date"
+                        x-model="dataDouSelecionada"
+                        @change="carregarPanoramaDou(dataDouSelecionada)"
+                        class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 tabular-nums"
+                    >
+                    <button
+                        type="button"
+                        @click="carregarPanoramaDou('')"
+                        :disabled="carregandoPanoramaDou"
+                        class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                        x-text="carregandoPanoramaDou ? 'Consultando in.gov.br...' : 'Edição de Hoje'"
+                    ></button>
+                </div>
             </div>
 
+            <!-- Resumo Geral e Todos os Cadernos Completos do Dia -->
             <div class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
-                <template x-if="edicoes.length === 0">
-                    <p class="p-8 text-center text-sm text-slate-600">Nenhuma edição carregada.</p>
-                </template>
-
-                <template x-for="ed in edicoes" :key="ed.id">
-                    <article class="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                        <div class="space-y-1.5 max-w-3xl">
-                            <div class="flex items-center gap-2">
-                                <h3 class="text-sm sm:text-base font-bold text-slate-900 tabular-nums" x-text="formatarData(ed.data_publicacao)"></h3>
-                                <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700" x-text="'Edição ' + ed.edicao"></span>
-                            </div>
-                            <p class="text-xs sm:text-sm text-slate-700 leading-relaxed" x-text="ed.resumo_geral_dia"></p>
+                <div class="p-4 sm:p-5 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="text-base font-bold text-slate-900 tabular-nums" x-text="'DOU de ' + (panoramaDou.data_br || formatarData(panoramaDou.data_publicacao))"></h3>
+                            <span
+                                x-show="panoramaDou.numero_edicao"
+                                class="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-800 tabular-nums"
+                                x-text="'Edição nº ' + panoramaDou.numero_edicao + ' (' + (panoramaDou.edicao || 'Ordinária') + ')'"
+                            ></span>
+                            <span
+                                x-show="panoramaDou.total_paginas_dia > 0"
+                                class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-900 tabular-nums"
+                                x-text="panoramaDou.total_paginas_dia + ' páginas oficiais'"
+                            ></span>
                         </div>
-                        <a
-                            :href="ed.url_pdf_completo"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="self-start shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-                        >
-                            <span>PDF Oficial (in.gov.br)</span>
-                        </a>
-                    </article>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-700 leading-relaxed" x-text="panoramaDou.resumo_geral_dia || 'Carregando cadernos completos na Imprensa Nacional...'"></p>
+                </div>
+
+                <!-- Lista dos Cadernos Completos (Seção 1, Seção 2, Seção 3 e Extras) -->
+                <template x-for="cad in (panoramaDou.cadernos || [])" :key="cad.jornal_codigo">
+                    <div class="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <p class="text-sm font-bold text-slate-900" x-text="cad.nome"></p>
+                                <span
+                                    x-show="cad.total_paginas > 0"
+                                    class="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700 tabular-nums"
+                                    x-text="cad.total_paginas + (cad.total_paginas === 1 ? ' página' : ' páginas')"
+                                ></span>
+                                <span
+                                    x-show="cad.eh_extra"
+                                    class="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-900"
+                                >
+                                    Edição Extra
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <a
+                                :href="cad.url_download_direto"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition"
+                            >
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 12l-3.5-3.5M12 16l3.5-3.5M5 20h14"/>
+                                </svg>
+                                <span>PDF Completo Assinado</span>
+                            </a>
+                            <a
+                                :href="cad.url_leitor_completo"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold transition"
+                            >
+                                <span>Leitor Integral</span>
+                            </a>
+                        </div>
+                    </div>
                 </template>
+            </div>
+
+            <!-- Atos de Concursos Públicos Localizados nas Seções 1, 2 e 3 do Dia -->
+            <div class="space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h3 class="text-base font-bold text-slate-900">
+                        Publicações de Concursos no DOU desta Data
+                        (<span class="tabular-nums" x-text="atosDouFiltrados.length">0</span>)
+                    </h3>
+
+                    <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+                        <button
+                            type="button"
+                            @click="filtroSecaoDou = 'TODAS'"
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap"
+                            :class="filtroSecaoDou === 'TODAS' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'"
+                        >
+                            Todas as Seções
+                        </button>
+                        <button
+                            type="button"
+                            @click="filtroSecaoDou = 'DO3'"
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap"
+                            :class="filtroSecaoDou === 'DO3' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'"
+                        >
+                            Seção 3 (Editais)
+                        </button>
+                        <button
+                            type="button"
+                            @click="filtroSecaoDou = 'DO2'"
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap"
+                            :class="filtroSecaoDou === 'DO2' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'"
+                        >
+                            Seção 2 (Comissões/Nomeações)
+                        </button>
+                        <button
+                            type="button"
+                            @click="filtroSecaoDou = 'DO1'"
+                            class="px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap"
+                            :class="filtroSecaoDou === 'DO1' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300'"
+                        >
+                            Seção 1 (Normas)
+                        </button>
+                    </div>
+                </div>
+
+                <div x-show="atosDouFiltrados.length === 0" class="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-600">
+                    Nenhuma publicação específica de concurso nesta seção para a data selecionada. Utilize os cadernos completos acima para leitura integral.
+                </div>
+
+                <div x-show="atosDouFiltrados.length > 0" class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                    <template x-for="(ato, aIdx) in atosDouFiltrados" :key="aIdx">
+                        <article class="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                            <div class="space-y-1 max-w-3xl">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-800 tabular-nums" x-text="ato.secao + ' · Pág. ' + ato.pagina"></span>
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-900" x-text="ato.categoria"></span>
+                                    <span x-show="ato.indicio_acre" class="px-2 py-0.5 rounded text-xs font-semibold bg-emerald-700 text-white">Acre / Nacional</span>
+                                </div>
+                                <p class="text-xs text-slate-700 leading-relaxed" x-text="ato.resumo_trecho"></p>
+                            </div>
+                            <a
+                                :href="ato.url_leitor_pagina"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="self-start shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                            >
+                                Abrir página no DOU
+                            </a>
+                        </article>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Arquivo de Edições Recentes Processadas -->
+            <div class="space-y-3">
+                <h3 class="text-base font-bold text-slate-900">Edições Recentes Arquivadas</h3>
+                <div class="bg-white rounded-xl border border-slate-200 divide-y divide-slate-200">
+                    <template x-for="ed in edicoes" :key="ed.id">
+                        <article class="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                            <div class="space-y-1 max-w-3xl">
+                                <div class="flex items-center gap-2">
+                                    <h4 class="text-sm font-bold text-slate-900 tabular-nums" x-text="formatarData(ed.data_publicacao)"></h4>
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700" x-text="'Edição ' + ed.edicao"></span>
+                                </div>
+                                <p class="text-xs text-slate-700 leading-relaxed" x-text="ed.resumo_geral_dia"></p>
+                            </div>
+                            <button
+                                type="button"
+                                @click="selecionarDataHistoricoDou(ed.data_publicacao)"
+                                class="self-start shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                            >
+                                Abrir todos os cadernos
+                            </button>
+                        </article>
+                    </template>
+                </div>
             </div>
         </section>
     </main>
 
-    <!-- NAVEGAÇÃO INFERIOR MOBILE (3 Abas Enxutas) -->
+    <!-- NAVEGAÇÃO INFERIOR MOBILE (4 Abas Claras) -->
     <nav
         aria-label="Navegação mobile"
-        class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 safe-bottom"
+        class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 safe-bottom"
     >
-        <div class="grid grid-cols-3 h-14">
+        <div class="grid grid-cols-4 h-14">
             <button
                 type="button"
                 @click="aba = 'concursos'"
@@ -655,7 +1006,19 @@
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.2-5.2m1.7-4.3a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
                 </svg>
-                <span>Concursos</span>
+                <span>Abertos</span>
+            </button>
+
+            <button
+                type="button"
+                @click="aba = 'previstos'"
+                class="flex flex-col items-center justify-center gap-0.5 text-xs font-semibold"
+                :class="aba === 'previstos' ? 'text-emerald-800 font-bold' : 'text-slate-500'"
+            >
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <span>Previstos</span>
             </button>
 
             <button
@@ -673,7 +1036,7 @@
                         class="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-red-600"
                     ></span>
                 </div>
-                <span>Minha Agenda (<span class="tabular-nums" x-text="meusItens.length">0</span>)</span>
+                <span>Agenda (<span class="tabular-nums" x-text="meusItens.length">0</span>)</span>
             </button>
 
             <button
@@ -685,10 +1048,114 @@
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                 </svg>
-                <span>Diário Oficial</span>
+                <span>DOU</span>
             </button>
         </div>
     </nav>
+
+    <!-- MODAL IMEDIATO: MARCAR DATAS NO GOOGLE AGENDA AO PROGRAMAR CONCURSO -->
+    <div
+        x-cloak
+        x-show="modalAgenda.aberto"
+        class="fixed inset-0 z-50 bg-slate-950/55 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        @keydown.escape.window="modalAgenda.aberto = false"
+    >
+        <div
+            @click.outside="modalAgenda.aberto = false"
+            class="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full max-h-[88vh] flex flex-col shadow-[0_20px_48px_rgba(15,23,42,0.24)] safe-bottom overflow-hidden"
+        >
+            <div class="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900" x-text="'Agendar no Google Agenda: ' + (modalAgenda.titulo || 'Concurso')"></h3>
+                    <p class="text-xs text-slate-600 mt-0.5">
+                        Cronograma verificado. Escolha abaixo para gravar todas as datas diretamente na sua conta Google Agenda:
+                    </p>
+                </div>
+                <button type="button" @click="modalAgenda.aberto = false" class="p-1 text-slate-500 hover:text-slate-900" aria-label="Fechar">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-5 overflow-y-auto space-y-4 text-xs">
+                <!-- Opção 1: Sincronizar Agenda Completa em 1 clique -->
+                <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 space-y-2.5">
+                    <p class="font-bold text-emerald-950">
+                        Sincronizar todas as datas automaticamente (Recomendado)
+                    </p>
+                    <p class="text-emerald-900 leading-relaxed">
+                        Abre o Google Agenda já com sua agenda pronta para confirmar em 1 clique (atualiza sozinho se sair retificação):
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <a
+                            :href="googleSubscribeUrl"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold bg-emerald-700 hover:bg-emerald-800 text-white transition"
+                        >
+                            <span>Abrir e Assinar no Google Agenda</span>
+                        </a>
+                        <a
+                            :href="modalAgenda.downloadIcsUrl"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg font-semibold bg-white border border-emerald-300 text-emerald-950 hover:bg-emerald-100 transition"
+                        >
+                            <span>Baixar .ics deste Concurso</span>
+                        </a>
+                    </div>
+                    <p class="text-emerald-900">
+                        No computador, você também pode enviar o arquivo <code>.ics</code> baixado em
+                        <a href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener noreferrer" class="font-bold underline">Importar no Google Agenda</a>
+                        para gravar todas as etapas de uma só vez.
+                    </p>
+                </div>
+
+                <!-- Opção 2: Marcar cada etapa com 1 clique direto no Google Agenda -->
+                <div class="space-y-2">
+                    <p class="font-bold text-slate-900">
+                        Ou marque etapa por etapa direto no Google Agenda (<span class="tabular-nums" x-text="modalAgenda.etapas.length">0</span> datas verificadas):
+                    </p>
+                    <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                        <template x-for="(et, idx) in modalAgenda.etapas" :key="idx">
+                            <div class="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="font-semibold text-slate-900 truncate" x-text="et.evento"></p>
+                                    <p class="text-slate-600 tabular-nums" x-text="formatarPeriodo(et.data_inicio, et.data_fim)"></p>
+                                </div>
+                                <a
+                                    x-show="et.google_calendar_url"
+                                    :href="et.google_calendar_url"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    @click="marcarEtapaAgendada(modalAgenda.concursoId, idx)"
+                                    class="shrink-0 px-3 py-1.5 rounded-lg font-semibold border transition"
+                                    :class="foiEtapaAgendada(modalAgenda.concursoId, idx) ? 'bg-emerald-100 border-emerald-300 text-emerald-900' : 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'"
+                                    x-text="foiEtapaAgendada(modalAgenda.concursoId, idx) ? 'Marcado no Google' : 'Marcar no Google'"
+                                ></a>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-5 py-3 border-t border-slate-100 flex items-center justify-between bg-slate-50">
+                <button
+                    type="button"
+                    @click="modalAgenda.aberto = false; aba = 'agenda'"
+                    class="text-xs font-semibold text-emerald-800 hover:underline"
+                >
+                    Ir para Minha Agenda
+                </button>
+                <button
+                    type="button"
+                    @click="modalAgenda.aberto = false"
+                    class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 text-slate-800 hover:bg-slate-300"
+                >
+                    Concluir
+                </button>
+            </div>
+        </div>
+    </div>
 
     <!-- MODAL ENXUTO: CONFIGURAR & TESTAR TELEGRAM -->
     <div
@@ -699,7 +1166,7 @@
     >
         <div
             @click.outside="modalTelegram = false"
-            class="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 space-y-4 shadow-[0_16px_40px_rgba(15,23,42,0.2)] safe-bottom"
+            class="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 space-y-4 shadow-[0_18px_42px_rgba(15,23,42,0.22)] safe-bottom"
         >
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 class="text-base font-bold text-slate-900">Alertas no Telegram</h3>
@@ -712,7 +1179,7 @@
 
             <ol class="text-xs text-slate-700 space-y-1.5 list-decimal list-inside leading-relaxed">
                 <li>No Telegram, abra <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-800 underline">@BotFather</a>, envie <code>/newbot</code> e copie o <strong>Token</strong>.</li>
-                <li>Abra o bot criado, clique em <strong>Começar (/start)</strong> e teste abaixo para descobrir seu <code>TELEGRAM_CHAT_ID</code> automaticamente.</li>
+                <li>Abra o bot criado, toque em <strong>Começar (/start)</strong> e teste abaixo para descobrir seu <code>TELEGRAM_CHAT_ID</code> automaticamente.</li>
                 <li>Salve <code>TELEGRAM_BOT_TOKEN</code> e <code>TELEGRAM_CHAT_ID</code> nas variáveis do Render e GitHub Actions.</li>
             </ol>
 
@@ -734,7 +1201,7 @@
                     @click="testarTelegram()"
                     :disabled="testandoTg"
                     class="w-full py-2.5 rounded-lg font-semibold bg-emerald-700 hover:bg-emerald-800 text-white transition disabled:opacity-50"
-                    x-text="testandoTg ? 'Enviando teste...' : 'Descobrir Chat ID & Enviar Teste no Telegram'"
+                    x-text="testandoTg ? 'Enviando teste...' : 'Descobrir Chat ID e Enviar Teste no Telegram'"
                 ></button>
             </div>
         </div>
@@ -749,7 +1216,7 @@
     >
         <div
             @click.outside="modalPwa = false"
-            class="bg-white rounded-t-2xl sm:rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-[0_16px_40px_rgba(15,23,42,0.2)] safe-bottom text-xs text-slate-700"
+            class="bg-white rounded-t-2xl sm:rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-[0_18px_42px_rgba(15,23,42,0.22)] safe-bottom text-xs text-slate-700"
         >
             <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
                 <h3 class="text-sm font-bold text-slate-900">Instalar no Celular</h3>
@@ -769,7 +1236,7 @@
         x-cloak
         x-show="toast.ativo"
         x-transition.opacity
-        class="fixed bottom-16 md:bottom-5 right-4 left-4 sm:left-auto z-50 sm:max-w-sm px-4 py-2.5 rounded-xl text-xs font-semibold text-white shadow-[0_10px_25px_rgba(15,23,42,0.2)]"
+        class="fixed bottom-16 md:bottom-5 right-4 left-4 sm:left-auto z-50 sm:max-w-sm px-4 py-2.5 rounded-xl text-xs font-semibold text-white shadow-[0_12px_28px_rgba(15,23,42,0.24)]"
         :class="toast.erro ? 'bg-red-700' : 'bg-slate-900'"
         x-text="toast.msg"
     ></div>
@@ -781,32 +1248,56 @@ function radarApp(cfg) {
         supabaseConfigured: cfg.supabaseConfigured,
         telegramConfigured: cfg.telegramConfigured,
         icsUrl: cfg.initialIcsUrl,
+        googleSubscribeUrl: cfg.initialGoogleSubscribeUrl,
 
         aba: 'concursos',
         carregandoInicial: true,
         sincronizando: false,
 
-        // Busca instantânea local (zero requisição por tecla = zero travamento)
+        // Busca instantânea em memória (0ms)
         busca: '',
-        filtroRecorte: 'todos',
+        filtroAbertos: 'todos',
+        buscaPrevistos: '',
+        filtroPrevistos: 'todos',
         todosConcursos: [],
         expandidoId: null,
         programandoId: null,
 
-        // Minha Agenda
+        // Minha Agenda & Modal Google Agenda
         meusItens: [],
         conflitos: [],
         possuiColisoes: false,
         mostrarLinkAssinatura: false,
         copiado: false,
+        etapasMarcadas: {},
+        modalAgenda: {
+            aberto: false,
+            concursoId: '',
+            titulo: '',
+            downloadIcsUrl: '/api/agenda/meus-concursos.ics',
+            etapas: [],
+        },
 
-        // Diário Oficial & Notificações
+        // Diário Oficial Completo Diário
+        dataDouSelecionada: '',
+        carregandoPanoramaDou: false,
+        filtroSecaoDou: 'TODAS',
+        panoramaDou: {
+            data_publicacao: '',
+            data_br: '',
+            numero_edicao: '',
+            edicao: '',
+            total_paginas_dia: 0,
+            resumo_geral_dia: '',
+            cadernos: [],
+            atos_concursos: [],
+        },
         edicoes: [],
+
+        // Notificações, Telegram & PWA
         notificacoes: [],
         naoLidas: 0,
         painelNotif: false,
-
-        // Telegram & PWA
         modalTelegram: false,
         testandoTg: false,
         formTelegram: { bot_token: '', chat_id: '' },
@@ -815,45 +1306,75 @@ function radarApp(cfg) {
         modalPwa: false,
         toast: { ativo: false, msg: '', erro: false },
 
-        get concursosVisiveis() {
+        get concursosAbertosBase() {
+            return this.todosConcursos.filter((c) => ['INSCRICOES_ABERTAS', 'EM_ANDAMENTO'].includes(c.status));
+        },
+
+        get concursosPrevistosBase() {
+            return this.todosConcursos.filter((c) => ['PREVISTO', 'AUTORIZADO'].includes(c.status));
+        },
+
+        get concursosAbertosVisiveis() {
             const q = this.normalizar(this.busca);
-            return this.todosConcursos.filter((c) => {
-                if (this.filtroRecorte === 'abertos' && !['INSCRICOES_ABERTAS', 'EM_ANDAMENTO'].includes(c.status)) {
-                    return false;
-                }
-                if (this.filtroRecorte === 'acre' && !(c.tem_vaga_acre || c.prova_no_acre)) {
-                    return false;
-                }
-                if (this.filtroRecorte === 'previstos' && !['PREVISTO', 'AUTORIZADO'].includes(c.status)) {
-                    return false;
-                }
+            return this.concursosAbertosBase.filter((c) => {
+                if (this.filtroAbertos === 'acre' && !(c.tem_vaga_acre || c.prova_no_acre)) return false;
+                if (this.filtroAbertos === 'inscricoes' && c.status !== 'INSCRICOES_ABERTAS') return false;
+                if (this.filtroAbertos === 'andamento' && c.status !== 'EM_ANDAMENTO') return false;
                 if (!q) return true;
-                const alvo = this.normalizar([
-                    c.sigla || '',
-                    c.orgao || '',
-                    c.banca || '',
-                    c.escolaridade || '',
-                    (c.estados_abrangencia || []).join(' '),
-                    (c.dados_completos?.cargos_destaque || []).join(' '),
-                ].join(' '));
-                return alvo.includes(q);
+                return this.textoBuscaConcurso(c).includes(q);
             });
         },
 
+        get concursosPrevistosVisiveis() {
+            const q = this.normalizar(this.buscaPrevistos);
+            return this.concursosPrevistosBase.filter((c) => {
+                if (this.filtroPrevistos === 'acre' && !(c.tem_vaga_acre || c.prova_no_acre)) return false;
+                if (this.filtroPrevistos === 'autorizados' && c.status !== 'AUTORIZADO') return false;
+                if (!q) return true;
+                return this.textoBuscaConcurso(c).includes(q);
+            });
+        },
+
+        get atosDouFiltrados() {
+            const lista = this.panoramaDou.atos_concursos || [];
+            if (this.filtroSecaoDou === 'TODAS') return lista;
+            return lista.filter((a) => a.secao === this.filtroSecaoDou);
+        },
+
+        textoBuscaConcurso(c) {
+            return this.normalizar([
+                c.sigla || '',
+                c.orgao || '',
+                c.banca || '',
+                c.escolaridade || '',
+                c.dados_completos?.fase_atual || '',
+                (c.estados_abrangencia || []).join(' '),
+                (c.dados_completos?.cargos_destaque || []).join(' '),
+            ].join(' '));
+        },
+
         async init() {
+            try {
+                const salvo = localStorage.getItem('radardou_etapas_google');
+                if (salvo) this.etapasMarcadas = JSON.parse(salvo) || {};
+            } catch {}
+
             this.appStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
             window.addEventListener('beforeinstallprompt', (e) => {
                 e.preventDefault();
                 this.promptPwa = e;
             });
 
-            await this.carregarTudo();
+            await Promise.all([
+                this.carregarTudo(),
+                this.carregarPanoramaDou(''),
+            ]);
         },
 
         async carregarTudo() {
             try {
                 const [rConc, rMeus, rEd, rNot] = await Promise.all([
-                    fetch('/api/concursos?limite=200'),
+                    fetch('/api/concursos?limite=250'),
                     fetch('/api/meus-concursos'),
                     fetch('/api/edicoes'),
                     fetch('/api/notificacoes'),
@@ -869,6 +1390,7 @@ function radarApp(cfg) {
                     this.conflitos = m.conflitos || [];
                     this.possuiColisoes = Boolean(m.possui_colisoes);
                     if (m.ics_url) this.icsUrl = m.ics_url;
+                    if (m.google_subscribe_url) this.googleSubscribeUrl = m.google_subscribe_url;
                 }
                 if (rEd.ok) {
                     const e = await rEd.json();
@@ -886,6 +1408,29 @@ function radarApp(cfg) {
             }
         },
 
+        async carregarPanoramaDou(dataIso) {
+            this.carregandoPanoramaDou = true;
+            try {
+                const qs = dataIso ? ('?data=' + encodeURIComponent(dataIso)) : '';
+                const resp = await fetch('/api/dou/panorama' + qs);
+                if (resp.ok) {
+                    const p = await resp.json();
+                    this.panoramaDou = p;
+                    this.dataDouSelecionada = p.data_publicacao || dataIso;
+                }
+            } catch (err) {
+                console.error(err);
+            } finally {
+                this.carregandoPanoramaDou = false;
+            }
+        },
+
+        selecionarDataHistoricoDou(dataIso) {
+            this.dataDouSelecionada = dataIso;
+            this.carregarPanoramaDou(dataIso);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+
         normalizar(str) {
             return String(str || '')
                 .normalize('NFD')
@@ -897,7 +1442,7 @@ function radarApp(cfg) {
         aviso(msg, erro = false) {
             this.toast = { ativo: true, msg, erro };
             clearTimeout(this._t);
-            this._t = setTimeout(() => { this.toast.ativo = false; }, 3500);
+            this._t = setTimeout(() => { this.toast.ativo = false; }, 3600);
         },
 
         estaProgramado(concursoId) {
@@ -906,6 +1451,31 @@ function radarApp(cfg) {
 
         alternarCronograma(id) {
             this.expandidoId = this.expandidoId === id ? null : id;
+        },
+
+        marcarEtapaAgendada(concursoId, idx) {
+            const chave = `${concursoId}::${idx}`;
+            this.etapasMarcadas[chave] = true;
+            try {
+                localStorage.setItem('radardou_etapas_google', JSON.stringify(this.etapasMarcadas));
+            } catch {}
+        },
+
+        foiEtapaAgendada(concursoId, idx) {
+            return Boolean(this.etapasMarcadas[`${concursoId}::${idx}`]);
+        },
+
+        abrirModalGoogleConcurso(concurso, etapasOverride = null) {
+            if (!concurso) return;
+            const cid = String(concurso.id || '');
+            const etapas = etapasOverride || this.obterCronogramaExibicao(concurso);
+            this.modalAgenda = {
+                aberto: true,
+                concursoId: cid,
+                titulo: (concurso.sigla ? concurso.sigla + ' — ' : '') + (concurso.orgao || 'Concurso'),
+                downloadIcsUrl: '/api/concursos/' + encodeURIComponent(cid) + '/agenda.ics',
+                etapas: etapas,
+            };
         },
 
         obterCronogramaExibicao(c) {
@@ -925,13 +1495,13 @@ function radarApp(cfg) {
             return fallback.length ? fallback : [{ evento: 'Aguardando cronograma oficial no edital', data_inicio: null, data_fim: null }];
         },
 
-        async programarConcurso(concursoId) {
+        async programarConcurso(concursoId, nivelPadrao = 'ESTUDANDO') {
             this.programandoId = concursoId;
             try {
                 const resp = await fetch('/api/concursos/' + encodeURIComponent(concursoId) + '/programar', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ nivel_interesse: 'ESTUDANDO' }),
+                    body: JSON.stringify({ nivel_interesse: nivelPadrao }),
                 });
                 const data = await resp.json();
                 if (!resp.ok) {
@@ -943,18 +1513,25 @@ function radarApp(cfg) {
                 this.conflitos = data.conflitos || [];
                 this.possuiColisoes = Boolean(data.possui_colisoes);
                 if (data.ics_url) this.icsUrl = data.ics_url;
+                if (data.google_subscribe_url) this.googleSubscribeUrl = data.google_subscribe_url;
 
-                // Atualiza as etapas verificadas localmente
                 const idx = this.todosConcursos.findIndex((x) => String(x.id) === String(concursoId));
                 if (idx >= 0 && data.etapas_verificadas) {
                     this.todosConcursos[idx].cronograma_detalhado = data.etapas_verificadas;
                 }
-                this.expandidoId = concursoId;
+
+                const alvo = idx >= 0 ? this.todosConcursos[idx] : (data.concurso_resumo || { id: concursoId });
+                const etapasComData = (data.etapas_verificadas || []).filter((e) => e.google_calendar_url);
+
+                // Se possui datas agendáveis, abre imediatamente o fluxo de gravação no Google Agenda
+                if (etapasComData.length > 0 && ['INSCRICOES_ABERTAS', 'EM_ANDAMENTO'].includes(alvo.status || 'INSCRICOES_ABERTAS')) {
+                    this.abrirModalGoogleConcurso(alvo, data.etapas_verificadas);
+                }
 
                 if (this.possuiColisoes) {
                     this.aviso('Concurso programado! Atenção: conflito de data de prova detectado.', true);
                 } else {
-                    this.aviso(data.mensagem || 'Concurso programado na Minha Agenda!');
+                    this.aviso(data.mensagem || 'Concurso programado! Confirme o envio ao Google Agenda.');
                 }
             } catch (e) {
                 this.aviso('Erro de conexão ao programar concurso.', true);
@@ -998,11 +1575,12 @@ function radarApp(cfg) {
                 const resp = await fetch('/api/sincronizar', { method: 'POST' });
                 const data = await resp.json();
                 this.aviso(data.mensagem || 'Sincronização iniciada.');
-                setTimeout(() => this.carregarTudo(), 3500);
+                await this.carregarPanoramaDou('');
+                setTimeout(() => this.carregarTudo(), 3000);
             } catch {
                 this.aviso('Falha ao solicitar atualização.', true);
             } finally {
-                setTimeout(() => { this.sincronizando = false; }, 1500);
+                setTimeout(() => { this.sincronizando = false; }, 1200);
             }
         },
 

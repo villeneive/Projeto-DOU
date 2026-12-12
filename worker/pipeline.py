@@ -41,18 +41,42 @@ logging.basicConfig(
 logger = logging.getLogger("worker.pipeline")
 
 
-def semear_base_verificada_se_vazia(db: SupabaseService) -> int:
+def sincronizar_base_verificada(db: SupabaseService) -> int:
     """
-    Caso o banco Supabase esteja recém-criado (0 concursos), popula imediatamente
-    com as edições reais verificadas do DOU e concursos abertos/em andamento atuais.
+    Sincroniza de forma idempotente as edições completas verificadas do DOU,
+    retificações oficiais (como Edital nº 002 PC-AC com prova em 28/02/2027)
+    e concursos previstos/autorizados no Supabase — inclusive atualizando bancos
+    já existentes para que nenhum registro desatualizado permaneça ativo.
     """
     if not db.is_configured:
         return 0
-    existentes = db.listar_concursos(limite=1)
-    if existentes:
-        return 0
 
-    logger.info("Banco Supabase vazio detectado: populando base inicial verificada...")
+    logger.info("Sincronizando base rigorosamente verificada (retificações + previstos + DOU completo)...")
+
+    # Remove eventual duplicata antiga 'PCAC' sem hífen caso exista junto com 'PC-AC'
+    try:
+        r_pc = (
+            db.client.table("concursos")
+            .select("id, sigla, data_prova")
+            .in_("sigla", ["PCAC", "PC-AC"])
+            .execute()
+        )
+        linhas_pc = r_pc.data or []
+        if len(linhas_pc) > 1:
+            principal = next((x for x in linhas_pc if x.get("sigla") == "PC-AC"), linhas_pc[0])
+            for dup in linhas_pc:
+                if dup["id"] != principal["id"]:
+                    meu_dup = db.obter_meu_concurso_por_concurso_id(str(dup["id"]))
+                    if meu_dup:
+                        db.adicionar_meu_concurso(
+                            concurso_id=str(principal["id"]),
+                            nivel_interesse=meu_dup.get("nivel_interesse") or "INSCRITO",
+                            notas_pessoais=meu_dup.get("notas_pessoais"),
+                        )
+                    db.client.table("concursos").delete().eq("id", dup["id"]).execute()
+    except Exception as exc:
+        logger.debug("Verificação de duplicata PC-AC ignorada: %s", exc)
+
     mapa_edicoes: dict[str, str] = {}
     for ed in obter_edicoes_dou_verificadas():
         salva = db.upsert_edicao_dou(
@@ -63,21 +87,31 @@ def semear_base_verificada_se_vazia(db: SupabaseService) -> int:
         )
         mapa_edicoes[ed["id"]] = salva["id"]
 
-    inseridos = 0
+    sincronizados = 0
     for conc in obter_concursos_verificados_atuais():
         ed_id_real = mapa_edicoes.get(conc.get("edicao_id", ""))
         salvo, _, _ = db.upsert_concurso_inteligente(edicao_id=ed_id_real, dados=conc)
-        resumo = (conc.get("dados_completos") or {}).get("ultimo_resumo_ia") or conc["orgao"]
+        dados_comp = conc.get("dados_completos") or {}
+        resumo = dados_comp.get("ultimo_resumo_ia") or conc["orgao"]
+        tipo_mov = dados_comp.get("ultimo_tipo_movimentacao") or (
+            "NOVO_EDITAL"
+            if conc["status"] == "INSCRICOES_ABERTAS"
+            else ("AUTORIZACAO" if conc["status"] in ("PREVISTO", "AUTORIZADO") else "RESULTADO")
+        )
         db.registrar_movimentacao(
             concurso_id=str(salvo["id"]),
             edicao_id=ed_id_real,
-            tipo="NOVO_EDITAL" if conc["status"] == "INSCRICOES_ABERTAS" else "RESULTADO",
+            tipo=tipo_mov,
             data_movimentacao="2026-12-11",
             resumo_ia=resumo,
         )
-        inseridos += 1
+        sincronizados += 1
 
-    return inseridos
+    return sincronizados
+
+
+# Alias compatível
+semear_base_verificada_se_vazia = sincronizar_base_verificada
 
 
 def executar_pipeline_diario(
@@ -90,7 +124,7 @@ def executar_pipeline_diario(
     analyzer: Optional[GeminiDOUAnalyzer] = None,
     telegram: Optional[TelegramService] = None,
 ) -> dict[str, Any]:
-    """Executa o ciclo completo de sincronização do DOU + Concursos Abertos + Telegram."""
+    """Executa o ciclo completo de sincronização do DOU Completo + Abertos + Previstos + Telegram."""
     alvo = ultimo_dia_util(data_alvo or date.today())
 
     db_svc = db or get_supabase_service()
@@ -101,41 +135,54 @@ def executar_pipeline_diario(
 
     logger.info("Iniciando sincronização Radar DOU (data útil=%s, dry_run=%s)", alvo.isoformat(), dry_run)
 
-    # 1. Coleta oficial do DOU
+    # 1. Coleta oficial completa do DOU (Seções 1, 2, 3 e Extras)
     coleta = collector_svc.coletar_edicao_do_dia(data_alvo=alvo, incluir_extras=True)
     data_efetiva = coleta.data_publicacao
     data_br = data_efetiva.strftime("%d/%m/%Y")
 
+    cadernos_dia = getattr(coleta, "cadernos", None) or []
+    prefixo_cadernos = ""
+    if cadernos_dia:
+        total_pags = sum(c.total_paginas for c in cadernos_dia)
+        atos_resumo = [{"secao": m.secao} for m in coleta.materias_filtradas]
+        num_ed = cadernos_dia[0].numero_edicao if cadernos_dia else "S/N"
+        prefixo_cadernos = DOUCollector._montar_resumo_rico_do_dia(
+            data_efetiva, num_ed, cadernos_dia, total_pags, atos_resumo
+        )
+
     # 2. Análise via Gemini 2.5 Flash das páginas filtradas do DOU
     concursos_extraidos: list[dict[str, Any]] = []
     if coleta.materias_filtradas and getattr(analyzer_svc, "is_configured", True):
-        resumo_geral_dia, concursos_dou = analyzer_svc.analisar_materias_do_dia(
+        resumo_ia_dia, concursos_dou = analyzer_svc.analisar_materias_do_dia(
             data_publicacao=data_efetiva,
             materias=coleta.materias_filtradas,
         )
+        resumo_geral_dia = f"{prefixo_cadernos} {resumo_ia_dia}".strip() if prefixo_cadernos else resumo_ia_dia
         concursos_extraidos.extend(concursos_dou)
+    elif prefixo_cadernos:
+        resumo_geral_dia = prefixo_cadernos
     elif coleta.materias_filtradas:
         resumo_geral_dia = (
-            f"Edição {coleta.edicao} do DOU de {data_br} verificada "
-            f"({len(coleta.materias_filtradas)} página(s) oficial(is) com atos de concursos). "
-            f"Configure GEMINI_API_KEY para extração detalhada automática."
+            f"Edição {coleta.edicao} do DOU de {data_br} completa verificada "
+            f"({len(coleta.materias_filtradas)} página(s) oficial(is) com atos de concursos)."
         )
     else:
         resumo_geral_dia = (
-            f"Edição {coleta.edicao} do DOU de {data_br} verificada na Imprensa Nacional."
+            f"Edição {coleta.edicao} do DOU de {data_br} completa verificada na Imprensa Nacional."
         )
 
-    # 3. Coleta complementar de Concursos Já Abertos e Em Andamento (Nacional + Norte/Acre)
+    # 3. Coleta complementar de Concursos Abertos, Em Andamento e Previstos (Nacional + Norte/Acre)
     if incluir_abertos and open_collector is not False:
         try:
-            ativos = (
-                open_collector_svc.coletar_concursos_abertos_e_em_andamento(alvo)
-                if open_collector is not None or collector is None
-                else []
-            )
-            concursos_extraidos.extend(ativos)
+            usar_open = open_collector is not None or collector is None
+            if usar_open:
+                ativos = open_collector_svc.coletar_concursos_abertos_e_em_andamento(alvo)
+                concursos_extraidos.extend(ativos)
+                if hasattr(open_collector_svc, "coletar_concursos_previstos"):
+                    previstos = open_collector_svc.coletar_concursos_previstos(alvo)
+                    concursos_extraidos.extend(previstos)
         except Exception as exc:
-            logger.warning("Coleta complementar de concursos abertos falhou: %s", exc)
+            logger.warning("Coleta complementar de concursos abertos/previstos falhou: %s", exc)
 
     if dry_run:
         telegram_svc.enviar_resumo_diario_dou(
